@@ -31,7 +31,7 @@ Node.js 18 이상이 필요합니다.
 
 ## GitHub에 올리기
 
-`.env`는 `.gitignore`에 포함되어 있어 API 키는 올라가지 않습니다.
+`.env`는 `.gitignore`에 포함되어 있어 API 키는 올라가지 않습니다. (웹에서 파일을 끌어다 올릴 때는 `.env`, `node_modules`를 직접 제외하세요.)
 
 ```bash
 git init
@@ -42,20 +42,36 @@ git remote add origin https://github.com/<계정>/<저장소>.git
 git push -u origin main
 ```
 
-> GitHub Pages는 정적 파일만 제공하므로 이 앱(서버 필요)은 그대로 구동되지 않습니다.
-> 외부에서 쓰려면 Render, Railway, Fly.io 등에 배포하고 환경변수(`ANTHROPIC_API_KEY`, 가급적 `ACCESS_CODE`)를 설정하세요.
-> 학교 업무용이므로 배포 시 반드시 `ACCESS_CODE`를 설정해 외부인이 API를 쓰지 못하게 하세요.
+## Vercel 배포
+
+1. https://vercel.com 에 GitHub 계정으로 로그인
+2. **Add New → Project** → 이 저장소 **Import** (앱이 저장소의 하위 폴더에 있으면 **Root Directory**를 그 폴더로 지정)
+3. Framework Preset은 **Other** 그대로 두고, Build/Output 설정은 비워 둠
+4. **Environment Variables**에 입력
+   - `ANTHROPIC_API_KEY` : Anthropic API 키 (필수)
+   - `ACCESS_CODE` : 접속 비밀번호 (외부 공개 시 필수 권장)
+   - `CLAUDE_MODEL` : 모델 변경 시에만 (기본 `claude-sonnet-5-5`)
+5. **Deploy** → 발급된 `https://○○.vercel.app` 주소로 접속
+6. 이후 GitHub에 `push`하면 자동으로 다시 배포됨
+
+참고
+- 구조: `public/`은 정적 화면, `api/*.js`는 Vercel 서버리스 함수로 동작함. 로컬 `npm start`는 `server.js`가 같은 함수를 불러 씀.
+- `vercel.json`에서 함수 최대 실행 시간을 300초로 지정함. 계정 플랜별 허용 한도는 Vercel 문서에서 확인하고, 초과 시 값을 낮추거나 실적을 나눠 입력할 것.
+- 환경변수를 바꾼 뒤에는 **Redeploy**를 해야 반영됨.
 
 ## 구조
 
 ```
-server.js        Express 서버 (API 키 보관, /api/classify · /api/report · /api/rewrite)
-prompts.js       시스템·단계별 프롬프트 (개인정보·어투·용어·출처 규칙)
+api/             Vercel 서버리스 함수 (classify · report · rewrite · health)
+lib/prompts.js   시스템·단계별 프롬프트 (개인정보·어투·용어·출처 규칙)
+lib/shared.js    공통 코드 (개인정보 마스킹, 접속 코드 확인, 스트리밍)
+server.js        로컬 실행용 서버 (npm start)
 public/          화면 (index.html, style.css, app.js)
+vercel.json      함수 실행 시간 설정
 .env.example     환경변수 예시
 ```
 
-프롬프트 규칙(어투, 기호 체계, 분량, 심사 관점 등)은 `prompts.js`에서 수정할 수 있습니다.
+프롬프트 규칙(어투, 기호 체계, 분량, 심사 관점 등)은 `lib/prompts.js`에서 수정할 수 있습니다.
 
 ## 로드맵
 
