@@ -52,6 +52,7 @@ function saveSetup() {
     schoolName: $('#school-name').value,
     planNotes: $('#plan-notes').value,
     planTemplate: $('#plan-template').value,
+    planAuto: $('#plan-auto').checked,
   };
   try { localStorage.setItem(LS_SETUP, JSON.stringify(data)); } catch {}
 }
@@ -72,6 +73,7 @@ function restore() {
       $('#school-name').value = s.schoolName || '';
       $('#plan-notes').value = s.planNotes || '';
       if (s.planTemplate) $('#plan-template').value = s.planTemplate;
+      $('#plan-auto').checked = s.planAuto !== false;
     }
     const it = JSON.parse(localStorage.getItem(LS_ITEMS) || 'null');
     if (Array.isArray(it)) state.items = it;
@@ -90,7 +92,7 @@ function refreshTasks() {
   renderTables();
 }
 ['#project-name', '#doc-type', '#length', '#use-search', '#template-text',
-  '#plan-year', '#school-name', '#plan-notes', '#plan-template'].forEach((s) =>
+  '#plan-year', '#school-name', '#plan-notes', '#plan-template', '#plan-auto'].forEach((s) =>
   $(s).addEventListener('input', saveSetup));
 
 /* 문서 종류에 따라 화면 전환: 운영 계획서는 실적 분류(2~3단계)를 쓰지 않음 */
@@ -317,11 +319,13 @@ $('#btn-plan').addEventListener('click', async () => {
   refreshTasks();
   const status = $('#plan-status');
   const notes = $('#plan-notes').value;
-  if (!state.tasks.length && !notes.trim()) {
-    return setStatus(status, '1단계의 추진과제 목록이나 계획 메모 중 하나는 입력하세요.', true);
+  const auto = $('#plan-auto').checked;
+  if (!state.tasks.length && !notes.trim() && !$('#project-name').value.trim()) {
+    return setStatus(status, '사업명이나 키워드를 한 줄이라도 입력하세요.', true);
   }
-  if (!state.tasks.length &&
-      !confirm("추진과제 목록이 비어 있어 'Ⅲ. 세부 운영 계획'이 메모 내용만으로 작성됩니다.\n그대로 초안을 만들까요?")) return;
+  if (!auto && !state.tasks.length && !notes.trim()) {
+    return setStatus(status, '자동 보완을 끈 상태에서는 추진과제 목록이나 계획 메모가 필요함.', true);
+  }
 
   const btn = $('#btn-plan');
   btn.disabled = true;
@@ -335,6 +339,7 @@ $('#btn-plan').addEventListener('click', async () => {
       year: $('#plan-year').value,
       length: $('#length').value,
       useSearch: $('#use-search').checked,
+      auto,
       template: $('#plan-template').value,
       notes: maskPII(notes).text,
       tasks: state.tasks,
@@ -368,12 +373,14 @@ function runChecklist() {
   const piiLeft = maskPII(text).count;
   const bad = /(입니다|합니다|했습니다|해요|있어요)/.test(text);
   const hasSearchSrc = /에 따르면/.test(text);
+  const anMarks = (text.match(/\(안\)/g) || []).length;
 
   const li = (cls, html) => `<li class="${cls}">${html}</li>`;
   let h = '<ul>';
   h += marks.length
     ? li('bad', `직접 채워야 할 <b>'확인 필요/수치 입력' ${marks.length}곳</b>: ${marks.slice(0, 12).map((m) => `<br>· ${m.n}행 <code>${esc(m.l.slice(0, 60))}</code>`).join('')}${marks.length > 12 ? '<br>…외 더 있음' : ''}`)
     : li('ok', "'확인 필요' 표시가 없음 (수치·일정이 모두 채워졌는지 직접 재확인)");
+  if (anMarks) h += li('bad', `AI가 제안한 <b>'(안)' 표시 ${anMarks}곳</b>: 실제 계획에 맞게 확정하거나 고친 뒤 '(안)'을 지우세요`);
   h += missingTasks.length
     ? li('bad', `초안에서 과제명이 보이지 않는 추진과제(실적 누락 가능): ${missingTasks.map((t) => esc(t.name)).join(', ')}`)
     : li('ok', '모든 추진과제가 초안에 포함됨');

@@ -13,12 +13,13 @@ export default async function handler(req, res) {
     template = '',
     length = 'medium',
     useSearch = false,
+    auto = true,
   } = body;
   const tasks = sanitizeTasks(body.tasks);
   const cleanNotes = maskPII(String(notes).slice(0, 15000)).text;
 
-  if (!tasks.length && !cleanNotes.trim()) {
-    return res.status(400).json({ error: '추진과제 목록이나 계획 메모 중 하나는 입력하세요.' });
+  if (!tasks.length && !cleanNotes.trim() && !String(projectName).trim()) {
+    return res.status(400).json({ error: '사업명이나 키워드를 한 줄이라도 입력하세요.' });
   }
 
   const prompt = buildPlanPrompt({
@@ -30,6 +31,7 @@ export default async function handler(req, res) {
     template: String(template).slice(0, 10000),
     length,
     useSearch: Boolean(useSearch),
+    auto: auto !== false,
   });
 
   await streamText(res, {
