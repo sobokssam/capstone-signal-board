@@ -48,6 +48,10 @@ function saveSetup() {
     useSearch: $('#use-search').checked,
     tasksText: $('#tasks-text').value,
     template: $('#template-text').value,
+    planYear: $('#plan-year').value,
+    schoolName: $('#school-name').value,
+    planNotes: $('#plan-notes').value,
+    planTemplate: $('#plan-template').value,
   };
   try { localStorage.setItem(LS_SETUP, JSON.stringify(data)); } catch {}
 }
@@ -64,6 +68,10 @@ function restore() {
       $('#use-search').checked = s.useSearch !== false;
       $('#tasks-text').value = s.tasksText || '';
       $('#template-text').value = s.template || '';
+      if (s.planYear) $('#plan-year').value = s.planYear;
+      $('#school-name').value = s.schoolName || '';
+      $('#plan-notes').value = s.planNotes || '';
+      if (s.planTemplate) $('#plan-template').value = s.planTemplate;
     }
     const it = JSON.parse(localStorage.getItem(LS_ITEMS) || 'null');
     if (Array.isArray(it)) state.items = it;
@@ -81,8 +89,22 @@ function refreshTasks() {
   });
   renderTables();
 }
-['#project-name', '#doc-type', '#length', '#use-search', '#template-text'].forEach((s) =>
+['#project-name', '#doc-type', '#length', '#use-search', '#template-text',
+  '#plan-year', '#school-name', '#plan-notes', '#plan-template'].forEach((s) =>
   $(s).addEventListener('input', saveSetup));
+
+/* 문서 종류에 따라 화면 전환: 운영 계획서는 실적 분류(2~3단계)를 쓰지 않음 */
+const isPlan = () => $('#doc-type').value === '운영 계획서';
+function applyMode() {
+  const plan = isPlan();
+  $('#step-plan').classList.toggle('hidden', !plan);
+  $('#step2').classList.toggle('hidden', plan);
+  $('#step3').classList.toggle('hidden', plan);
+  $('#report-template-box').classList.toggle('hidden', plan);
+  $('#step4 .num').textContent = plan ? '3' : '4';
+  $('#step4 h2').lastChild.textContent = plan ? ' 계획서 초안' : ' 보고서 초안';
+}
+$('#doc-type').addEventListener('change', applyMode);
 $('#tasks-text').addEventListener('input', () => { saveSetup(); refreshTasks(); saveItems(); });
 
 $('#template-file').addEventListener('change', async (e) => {
@@ -290,6 +312,42 @@ $('#btn-report').addEventListener('click', async () => {
   }
 });
 
+/* ---------- 운영 계획서 초안 ---------- */
+$('#btn-plan').addEventListener('click', async () => {
+  refreshTasks();
+  const status = $('#plan-status');
+  const notes = $('#plan-notes').value;
+  if (!state.tasks.length && !notes.trim()) {
+    return setStatus(status, '1단계의 추진과제 목록이나 계획 메모 중 하나는 입력하세요.', true);
+  }
+  if (!state.tasks.length &&
+      !confirm("추진과제 목록이 비어 있어 'Ⅲ. 세부 운영 계획'이 메모 내용만으로 작성됩니다.\n그대로 초안을 만들까요?")) return;
+
+  const btn = $('#btn-plan');
+  btn.disabled = true;
+  $('#draft').value = '';
+  setStatus(status, '계획서 초안 작성 중… (자료 검색을 켠 경우 더 걸릴 수 있음)');
+  $('#step4').scrollIntoView({ behavior: 'smooth' });
+  try {
+    await streamPost('/api/plan', {
+      projectName: $('#project-name').value,
+      schoolName: $('#school-name').value,
+      year: $('#plan-year').value,
+      length: $('#length').value,
+      useSearch: $('#use-search').checked,
+      template: $('#plan-template').value,
+      notes: maskPII(notes).text,
+      tasks: state.tasks,
+    }, (t) => { $('#draft').value = t; updateDraftInfo(); });
+    setStatus(status, "초안 작성 완료. 아래 점검 목록과 '확인 필요' 칸을 확인하세요.");
+    runChecklist();
+  } catch (err) {
+    setStatus(status, err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 function updateDraftInfo() {
   const n = $('#draft').value.replace(/\s/g, '').length;
   $('#draft-count').textContent = `공백 제외 ${n.toLocaleString()}자 (A4 1장 ≈ 1,500~1,800자)`;
@@ -319,7 +377,7 @@ function runChecklist() {
   h += missingTasks.length
     ? li('bad', `초안에서 과제명이 보이지 않는 추진과제(실적 누락 가능): ${missingTasks.map((t) => esc(t.name)).join(', ')}`)
     : li('ok', '모든 추진과제가 초안에 포함됨');
-  if (empties.length) h += li('bad', `분류표에서 실적이 없던 과제: ${empties.map((t) => esc(t.name)).join(', ')}`);
+  if (!isPlan() && empties.length) h += li('bad', `분류표에서 실적이 없던 과제: ${empties.map((t) => esc(t.name)).join(', ')}`);
   h += piiLeft ? li('bad', `개인정보로 보이는 문자열 ${piiLeft}건 발견 - 삭제하세요`) : li('ok', '연락처·주민번호·이메일 패턴 없음 (실명은 눈으로 재확인)');
   h += bad ? li('bad', "구어체 종결('~습니다/~해요')이 보임 - 개조식(~함, ~실시)으로 수정 필요") : li('ok', '구어체 종결어미 없음');
   h += hasSearchSrc ? li('ok', "외부 자료 인용('~에 따르면') 포함 - 출처 기관·연도가 실제와 맞는지 확인") : li('', "외부 자료 인용 없음 (필요 시 '자료 검색' 옵션을 켜고 다시 생성)");
@@ -408,5 +466,6 @@ async function health() {
 /* ---------- 시작 ---------- */
 try { $('#access-code').value = sessionStorage.getItem('gongmo.code') || ''; } catch {}
 restore();
+applyMode();
 refreshTasks();
 health();
