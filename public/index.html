@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>공모사업 문서 작성 에이전트</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>공모사업 문서 작성 에이전트</h1>
+      <p class="sub">선도학교·교육청 공모사업 실적 취합 → 분류 → 결과 보고서 초안 · 문서 한 건 10시간 → 2시간</p>
+    </div>
+    <div class="access">
+      <label for="access-code">접속 코드</label>
+      <input id="access-code" type="password" placeholder="설정한 경우만 입력" autocomplete="off" />
+      <span id="health" class="pill">확인 중…</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- STEP 1 -->
+    <section class="card" id="step1">
+      <h2><span class="num">1</span> 사업 정보·양식 설정</h2>
+      <div class="grid2">
+        <div>
+          <label for="project-name">사업명</label>
+          <input id="project-name" type="text" placeholder="예: 2026 디지털 기반 맞춤형 교육 선도학교" />
+
+          <label for="doc-type">문서 종류</label>
+          <select id="doc-type">
+            <option value="최종 결과 보고서">최종 결과 보고서</option>
+            <option value="중간 결과 보고서">중간 결과 보고서</option>
+            <option value="" disabled>신청서·계획서 초안 (준비 중)</option>
+          </select>
+
+          <label for="length">분량</label>
+          <select id="length">
+            <option value="short">A4 1장 내외</option>
+            <option value="medium" selected>A4 1.5장 내외</option>
+            <option value="long">A4 2장 내외</option>
+          </select>
+
+          <label class="check"><input id="use-search" type="checkbox" checked />
+            OECD 등 공신력 있는 기관 최신 자료 검색·반영 (출처 표기)</label>
+        </div>
+        <div>
+          <label for="tasks-text">추진과제 목록 <small>(한 줄에 하나씩)</small></label>
+          <textarea id="tasks-text" rows="7" placeholder="예:&#10;1. 디지털 기반 수업 혁신&#10;2. 학생 주도성 신장 프로그램&#10;3. 교원 전문적 학습공동체 운영"></textarea>
+          <div id="task-chips" class="chips"></div>
+        </div>
+      </div>
+      <label for="template-text">표준 양식 <small>(붙여 넣거나 .txt/.md 파일 불러오기 · 한글(hwp) 양식은 내용을 복사해 붙여 넣기)</small></label>
+      <textarea id="template-text" rows="6" placeholder="양식이 없으면 비워 두세요. 기본 구조(Ⅰ. 사업 개요 → Ⅱ. 추진과제별 결과 → Ⅲ. 종합)를 사용합니다."></textarea>
+      <div class="row">
+        <input id="template-file" type="file" accept=".txt,.md,.csv,text/plain" />
+        <span class="hint">기호 체계: Ⅰ. → 1. → 가. → 1) → 가) → (1) → (가) → ①</span>
+      </div>
+    </section>
+
+    <!-- STEP 2 -->
+    <section class="card" id="step2">
+      <h2><span class="num">2</span> 교내 실적 붙여 넣기 → 분류</h2>
+      <textarea id="raw-text" rows="9" placeholder="교사들이 낸 실적 메모, 설문 결과 등을 그대로 붙여 넣으세요.&#10;(실명·전화번호 등은 자동으로 가명·삭제 처리되며, 원문은 이 브라우저에 저장하지 않습니다.)"></textarea>
+      <div class="row">
+        <button id="btn-classify" class="primary">추진과제별로 분류하기</button>
+        <span id="classify-status" class="status"></span>
+      </div>
+    </section>
+
+    <!-- STEP 3 -->
+    <section class="card" id="step3">
+      <h2><span class="num">3</span> 분류표 확인</h2>
+      <div id="empty-alert" class="alert hidden"></div>
+      <div id="tables"><p class="muted">아직 분류된 실적이 없습니다. 2단계에서 실적을 분류하세요.</p></div>
+      <div class="row">
+        <button id="btn-add" class="ghost">+ 실적 직접 추가</button>
+        <button id="btn-clear" class="ghost danger">분류표 비우기</button>
+      </div>
+      <p class="hint">분류 보류 실적은 추진과제를 지정하기 전까지 보고서에 반영되지 않습니다. 과제·내용을 고친 뒤 아래 버튼을 누르세요.</p>
+      <div class="row">
+        <button id="btn-report" class="primary">분류표 확인 완료 → 보고서 초안 만들기</button>
+        <span id="report-status" class="status"></span>
+      </div>
+    </section>
+
+    <!-- STEP 4 -->
+    <section class="card" id="step4">
+      <h2><span class="num">4</span> 보고서 초안</h2>
+      <textarea id="draft" class="draft" rows="26" spellcheck="false" placeholder="초안이 이곳에 표시됩니다. 직접 고칠 수도 있습니다."></textarea>
+      <div class="row">
+        <button id="btn-copy" class="ghost">클립보드 복사 (한글에 붙여넣기)</button>
+        <button id="btn-download" class="ghost">.txt로 저장</button>
+        <span id="draft-count" class="hint"></span>
+      </div>
+
+      <div class="check-panel">
+        <h3>제출 전 확인 목록</h3>
+        <div id="checklist"><p class="muted">초안이 생성되면 자동으로 점검합니다.</p></div>
+      </div>
+
+      <div class="rewrite">
+        <h3>지정한 부분만 다시 쓰기</h3>
+        <p class="hint">위 초안에서 고칠 부분을 드래그로 선택한 뒤 요청 내용을 입력하세요. 앞뒤 문맥을 유지해 선택한 부분만 바꿉니다.</p>
+        <div class="row">
+          <input id="rewrite-instruction" type="text" placeholder="예: 정량 실적을 먼저 제시하고 2022 개정 교육과정 용어로 다듬어 줘" />
+          <button id="btn-rewrite" class="primary">다시 쓰기</button>
+        </div>
+        <div id="rewrite-result" class="hidden">
+          <label>수정안 미리보기</label>
+          <textarea id="rewrite-preview" rows="7" spellcheck="false"></textarea>
+          <div class="row">
+            <button id="btn-apply" class="primary">선택 부분에 적용</button>
+            <button id="btn-cancel" class="ghost">취소</button>
+          </div>
+        </div>
+        <span id="rewrite-status" class="status"></span>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>개인정보 보호: 학생·교원 실명, 연락처, 주민번호는 가명·삭제 처리 후 사용합니다. 그래도 민감 정보는 가급적 입력하지 마세요. 최종 제출 전 반드시 직접 검토하세요.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

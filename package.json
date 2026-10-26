@@ -1,0 +1,20 @@
+{
+  "name": "gongmo-report-agent",
+  "version": "1.0.0",
+  "description": "초등학교 선도학교·교육청 공모사업 문서(결과 보고서) 작성 보조 에이전트",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.60.0",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2"
+  },
+  "license": "MIT"
+}
