@@ -10,7 +10,7 @@
   <header class="top">
     <div>
       <h1>공모사업 문서 작성 에이전트</h1>
-      <p class="sub">선도학교·교육청 공모사업 실적 취합 → 분류 → 결과 보고서 초안 · 문서 한 건 10시간 → 2시간</p>
+      <p class="sub">교내 실적을 붙여 넣으면 결과 보고서 초안을 만들어 줍니다</p>
     </div>
     <div class="access">
       <label for="access-code">접속 코드</label>
@@ -21,8 +21,8 @@
 
   <main>
     <!-- STEP 1 -->
-    <section class="card" id="step1">
-      <h2><span class="num">1</span> 사업 정보·양식 설정</h2>
+    <section class="card">
+      <h2><span class="num">1</span> 사업 정보 입력</h2>
       <div class="grid2">
         <div>
           <label for="project-name">사업명</label>
@@ -32,7 +32,6 @@
           <select id="doc-type">
             <option value="최종 결과 보고서">최종 결과 보고서</option>
             <option value="중간 결과 보고서">중간 결과 보고서</option>
-            <option value="운영 계획서">운영 계획서 (계획 정보 입력 → 초안)</option>
           </select>
 
           <label for="length">분량</label>
@@ -43,112 +42,50 @@
           </select>
 
           <label class="check"><input id="use-search" type="checkbox" checked />
-            OECD 등 공신력 있는 기관 최신 자료 검색·반영 (출처 표기)</label>
+            OECD 등 공신력 있는 기관의 최신 자료 반영 (출처 표기)</label>
         </div>
         <div>
           <label for="tasks-text">추진과제 목록 <small>(한 줄에 하나씩)</small></label>
-          <textarea id="tasks-text" rows="7" placeholder="예:&#10;1. 디지털 기반 수업 혁신&#10;2. 학생 주도성 신장 프로그램&#10;3. 교원 전문적 학습공동체 운영"></textarea>
-          <div id="task-chips" class="chips"></div>
+          <textarea id="tasks-text" rows="8" placeholder="예:&#10;1. 디지털 기반 수업 혁신&#10;2. 학생 주도성 신장 프로그램&#10;3. 교원 전문적 학습공동체 운영"></textarea>
         </div>
       </div>
-      <div id="report-template-box">
-        <label for="template-text">표준 양식 <small>(붙여 넣거나 .txt/.md 파일 불러오기 · 한글(hwp) 양식은 내용을 복사해 붙여 넣기)</small></label>
-        <textarea id="template-text" rows="6" placeholder="양식이 없으면 비워 두세요. 기본 구조(Ⅰ. 사업 개요 → Ⅱ. 추진과제별 결과 → Ⅲ. 종합)를 사용합니다."></textarea>
-        <div class="row">
-          <input id="template-file" type="file" accept=".txt,.md,.csv,text/plain" />
-          <span class="hint">기호 체계: Ⅰ. → 1. → 가. → 1) → 가) → (1) → (가) → ①</span>
-        </div>
-      </div>
-    </section>
-
-    <!-- 계획서 모드: 문서 종류가 '운영 계획서'일 때만 표시 -->
-    <section class="card hidden" id="step-plan">
-      <h2><span class="num">2</span> 계획 정보 입력 → 계획서 초안</h2>
-      <p class="hint">위 1단계의 '추진과제 목록'은 'Ⅲ. 세부 운영 계획'에 사용됩니다. 목적·방향·일정·대상·예산 등 알고 있는 내용을 아래에 자유롭게 적으세요. 모르는 항목은 비워 두면 '확인 필요'로 표시됩니다.</p>
-      <div class="grid2">
-        <div>
-          <label for="plan-year">운영 연도</label>
-          <input id="plan-year" type="text" value="2027" />
-        </div>
-        <div>
-          <label for="school-name">학교명</label>
-          <input id="school-name" type="text" placeholder="예: ○○초등학교" />
-        </div>
-      </div>
-      <label class="check"><input id="plan-auto" type="checkbox" checked />
-        자동 보완: 키워드만 넣어도 AI가 운영 체계·활동·방법을 구성해 완성 (AI가 정한 구체 내용은 '(안)'으로 표시)</label>
-      <label for="plan-notes">계획 메모 <small>(키워드 몇 개만 적어도 됩니다 · 알고 있는 일정·대상·예산이 있으면 함께)</small></label>
-      <textarea id="plan-notes" rows="9" placeholder="예:&#10;- 목적: 학생 주도성을 기르는 디지털 기반 수업 모델 정립&#10;- 대상: 3~6학년&#10;- 운영 방향: 교과 수업과 연계, 교사 학습공동체 운영&#10;(실명·전화번호 등은 자동으로 가명·삭제 처리됩니다.)"></textarea>
-      <label for="plan-template">계획서 양식 <small>(기호는 양식 그대로 따릅니다. 필요하면 수정하세요)</small></label>
-      <textarea id="plan-template" rows="14">2027년 ○○○○○ 운영 계획서
-○○초등학교
-
-Ⅰ. 목적 및 필요성
-  ❍
-
-Ⅱ. 운영 방침
-  ❍
-   -
-
-Ⅲ. 세부 운영 계획
-  ❍
-   -
-
-Ⅳ. 기대 효과
-  ❍
-   - </textarea>
+      <label for="template-text">표준 양식 <small>(있을 때만 · 한글 양식은 내용을 복사해 붙여 넣기 · 없으면 비워 두세요)</small></label>
+      <textarea id="template-text" rows="4" placeholder="양식이 없으면 비워 두세요. 기본 구조(Ⅰ. 사업 개요 → Ⅱ. 추진과제별 결과 → Ⅲ. 종합)로 작성합니다."></textarea>
       <div class="row">
-        <button id="btn-plan" class="primary">계획서 초안 만들기</button>
-        <span id="plan-status" class="status"></span>
+        <input id="template-file" type="file" accept=".txt,.md,.csv,text/plain" />
       </div>
     </section>
 
     <!-- STEP 2 -->
-    <section class="card" id="step2">
-      <h2><span class="num">2</span> 교내 실적 붙여 넣기 → 분류</h2>
-      <textarea id="raw-text" rows="9" placeholder="교사들이 낸 실적 메모, 설문 결과 등을 그대로 붙여 넣으세요.&#10;(실명·전화번호 등은 자동으로 가명·삭제 처리되며, 원문은 이 브라우저에 저장하지 않습니다.)"></textarea>
+    <section class="card">
+      <h2><span class="num">2</span> 교내 실적 붙여 넣고 보고서 만들기</h2>
+      <textarea id="raw-text" rows="10" placeholder="교사들이 낸 실적 메모, 설문 결과 등을 그대로 붙여 넣으세요.&#10;(전화번호·주민번호·이메일은 자동 삭제, 실명은 A교사 등으로 바꿔 작성됩니다. 원문은 저장하지 않습니다.)"></textarea>
       <div class="row">
-        <button id="btn-classify" class="primary">추진과제별로 분류하기</button>
-        <span id="classify-status" class="status"></span>
+        <button id="btn-report" class="primary">보고서 초안 만들기</button>
+        <span id="report-status" class="status"></span>
       </div>
     </section>
 
     <!-- STEP 3 -->
     <section class="card" id="step3">
-      <h2><span class="num">3</span> 분류표 확인</h2>
-      <div id="empty-alert" class="alert hidden"></div>
-      <div id="tables"><p class="muted">아직 분류된 실적이 없습니다. 2단계에서 실적을 분류하세요.</p></div>
-      <div class="row">
-        <button id="btn-add" class="ghost">+ 실적 직접 추가</button>
-        <button id="btn-clear" class="ghost danger">분류표 비우기</button>
-      </div>
-      <p class="hint">분류 보류 실적은 추진과제를 지정하기 전까지 보고서에 반영되지 않습니다. 과제·내용을 고친 뒤 아래 버튼을 누르세요.</p>
-      <div class="row">
-        <button id="btn-report" class="primary">분류표 확인 완료 → 보고서 초안 만들기</button>
-        <span id="report-status" class="status"></span>
-      </div>
-    </section>
-
-    <!-- STEP 4 -->
-    <section class="card" id="step4">
-      <h2><span class="num">4</span> 보고서 초안</h2>
+      <h2><span class="num">3</span> 보고서 초안</h2>
       <textarea id="draft" class="draft" rows="26" spellcheck="false" placeholder="초안이 이곳에 표시됩니다. 직접 고칠 수도 있습니다."></textarea>
       <div class="row">
-        <button id="btn-copy" class="ghost">클립보드 복사 (한글에 붙여넣기)</button>
+        <button id="btn-copy" class="ghost">복사하기 (한글에 붙여넣기)</button>
         <button id="btn-download" class="ghost">.txt로 저장</button>
         <span id="draft-count" class="hint"></span>
       </div>
 
       <div class="check-panel">
-        <h3>제출 전 확인 목록</h3>
-        <div id="checklist"><p class="muted">초안이 생성되면 자동으로 점검합니다.</p></div>
+        <h3>제출 전 확인할 것</h3>
+        <div id="checklist"><p class="muted">초안이 만들어지면 자동으로 점검합니다.</p></div>
       </div>
 
       <div class="rewrite">
-        <h3>지정한 부분만 다시 쓰기</h3>
-        <p class="hint">위 초안에서 고칠 부분을 드래그로 선택한 뒤 요청 내용을 입력하세요. 앞뒤 문맥을 유지해 선택한 부분만 바꿉니다.</p>
+        <h3>고치고 싶은 부분만 다시 쓰기</h3>
+        <p class="hint">위 초안에서 고칠 부분을 마우스로 드래그해 선택한 뒤, 원하는 내용을 적고 버튼을 누르세요.</p>
         <div class="row">
-          <input id="rewrite-instruction" type="text" placeholder="예: 정량 실적을 먼저 제시하고 2022 개정 교육과정 용어로 다듬어 줘" />
+          <input id="rewrite-instruction" type="text" placeholder="예: 더 간결하게 / 정량 실적을 먼저 쓰기" />
           <button id="btn-rewrite" class="primary">다시 쓰기</button>
         </div>
         <div id="rewrite-result" class="hidden">
@@ -165,7 +102,7 @@
   </main>
 
   <footer>
-    <p>개인정보 보호: 학생·교원 실명, 연락처, 주민번호는 가명·삭제 처리 후 사용합니다. 그래도 민감 정보는 가급적 입력하지 마세요. 최종 제출 전 반드시 직접 검토하세요.</p>
+    <p>개인정보 보호: 실명·연락처·주민번호는 가명·삭제 처리됩니다. 그래도 민감 정보는 가급적 입력하지 마세요. 최종 제출 전 반드시 직접 검토하세요.</p>
   </footer>
 
   <script src="app.js"></script>
