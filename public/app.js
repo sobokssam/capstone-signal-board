@@ -1,11 +1,9 @@
 /* 공모사업 문서 작성 에이전트 - 프런트엔드 */
 const $ = (s) => document.querySelector(s);
-const LS_SETUP = 'gongmo.setup.v1';
-const LS_ITEMS = 'gongmo.items.v1'; // 가명 처리된 분류표만 저장함 (원문은 저장하지 않음)
+const LS_SETUP = 'gongmo.setup.v1'; // 사업명·과제·양식만 저장함 (실적 원문은 저장하지 않음)
 
 const state = {
   tasks: [],      // [{id:'T1', name:'...'}]
-  items: [],      // [{id,text,taskId|null,kind,figures,holdReason,piiMasked}]
   rewrite: null,  // {start,end}
 };
 
@@ -37,7 +35,6 @@ function parseTasks(text) {
     .filter(Boolean)
     .map((name, i) => ({ id: `T${i + 1}`, name }));
 }
-const taskName = (id) => state.tasks.find((t) => t.id === id)?.name || '';
 
 /* ---------- 저장/복원 ---------- */
 function saveSetup() {
@@ -56,9 +53,6 @@ function saveSetup() {
   };
   try { localStorage.setItem(LS_SETUP, JSON.stringify(data)); } catch {}
 }
-function saveItems() {
-  try { localStorage.setItem(LS_ITEMS, JSON.stringify(state.items)); } catch {}
-}
 function restore() {
   try {
     const s = JSON.parse(localStorage.getItem(LS_SETUP) || 'null');
@@ -75,8 +69,6 @@ function restore() {
       if (s.planTemplate) $('#plan-template').value = s.planTemplate;
       $('#plan-auto').checked = s.planAuto !== false;
     }
-    const it = JSON.parse(localStorage.getItem(LS_ITEMS) || 'null');
-    if (Array.isArray(it)) state.items = it;
   } catch {}
 }
 
@@ -84,30 +76,22 @@ function restore() {
 function refreshTasks() {
   state.tasks = parseTasks($('#tasks-text').value);
   $('#task-chips').innerHTML = state.tasks.map((t) => `<span class="chip">${t.id} · ${esc(t.name)}</span>`).join('');
-  // 삭제된 과제를 가리키던 실적은 보류로 되돌림
-  const valid = new Set(state.tasks.map((t) => t.id));
-  state.items.forEach((i) => {
-    if (i.taskId && !valid.has(i.taskId)) { i.taskId = null; i.holdReason = '추진과제 목록이 변경되어 재분류 필요'; }
-  });
-  renderTables();
 }
 ['#project-name', '#doc-type', '#length', '#use-search', '#template-text',
   '#plan-year', '#school-name', '#plan-notes', '#plan-template', '#plan-auto'].forEach((s) =>
   $(s).addEventListener('input', saveSetup));
 
-/* 문서 종류에 따라 화면 전환: 운영 계획서는 실적 분류(2~3단계)를 쓰지 않음 */
+/* 문서 종류에 따라 화면 전환: 운영 계획서는 실적 붙여 넣기를 쓰지 않음 */
 const isPlan = () => $('#doc-type').value === '운영 계획서';
 function applyMode() {
   const plan = isPlan();
   $('#step-plan').classList.toggle('hidden', !plan);
   $('#step2').classList.toggle('hidden', plan);
-  $('#step3').classList.toggle('hidden', plan);
   $('#report-template-box').classList.toggle('hidden', plan);
-  $('#step4 .num').textContent = plan ? '3' : '4';
   $('#step4 h2').lastChild.textContent = plan ? ' 계획서 초안' : ' 보고서 초안';
 }
 $('#doc-type').addEventListener('change', applyMode);
-$('#tasks-text').addEventListener('input', () => { saveSetup(); refreshTasks(); saveItems(); });
+$('#tasks-text').addEventListener('input', () => { saveSetup(); refreshTasks(); });
 
 $('#template-file').addEventListener('change', async (e) => {
   const f = e.target.files[0];
@@ -119,139 +103,6 @@ $('#template-file').addEventListener('change', async (e) => {
   }
   $('#template-text').value = await f.text();
   saveSetup();
-});
-
-/* ---------- 2단계: 분류 ---------- */
-$('#btn-classify').addEventListener('click', async () => {
-  refreshTasks();
-  const status = $('#classify-status');
-  if (!state.tasks.length) return setStatus(status, '1단계에서 추진과제 목록을 먼저 입력하세요.', true);
-  const raw = $('#raw-text').value;
-  if (!raw.trim()) return setStatus(status, '분류할 실적 메모를 붙여 넣으세요.', true);
-
-  const masked = maskPII(raw);
-  const btn = $('#btn-classify');
-  btn.disabled = true;
-  setStatus(status, '분류 중… (실적이 많으면 1~2분 걸릴 수 있음)');
-  try {
-    const res = await fetch('/api/classify', {
-      method: 'POST',
-      headers: headers(),
-      body: JSON.stringify({ projectName: $('#project-name').value, tasks: state.tasks, rawText: masked.text }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || '분류 실패');
-    state.items = state.items.concat(data.items);
-    saveItems();
-    $('#raw-text').value = ''; // 원문은 화면에서도 비움
-    renderTables();
-    const holdN = data.items.filter((i) => !i.taskId).length;
-    const piiN = data.items.filter((i) => i.piiMasked).length;
-    setStatus(status, `분류 완료: ${data.items.length}건 (분류 보류 ${holdN}건${piiN ? `, 개인정보 가명·삭제 처리 ${piiN}건` : ''}). 아래 분류표를 확인하세요.`);
-    $('#step3').scrollIntoView({ behavior: 'smooth' });
-  } catch (err) {
-    setStatus(status, err.message, true);
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-/* ---------- 3단계: 분류표 ---------- */
-function taskOptions(selected) {
-  return `<option value="">분류 보류</option>` +
-    state.tasks.map((t) => `<option value="${t.id}" ${t.id === selected ? 'selected' : ''}>${t.id}. ${esc(t.name.slice(0, 22))}</option>`).join('');
-}
-function itemRow(i) {
-  return `<div class="item" data-id="${i.id}">
-    <div>
-      <textarea data-field="text" rows="2">${esc(i.text)}</textarea>
-      <div class="meta">
-        <span class="tag">${esc(i.kind)}</span>
-        ${i.figures ? `<span class="tag">수치: ${esc(i.figures)}</span>` : ''}
-        ${i.piiMasked ? '<span class="tag pii">개인정보 가명·삭제 처리</span>' : ''}
-        ${!i.taskId && i.holdReason ? `<span class="tag reason">보류 사유: ${esc(i.holdReason)}</span>` : ''}
-      </div>
-    </div>
-    <select data-field="task">${taskOptions(i.taskId)}</select>
-    <button class="del" data-act="del" title="삭제">×</button>
-  </div>`;
-}
-function emptyTasks() {
-  return state.tasks.filter((t) => !state.items.some((i) => i.taskId === t.id));
-}
-function renderTables() {
-  const box = $('#tables');
-  const alertEl = $('#empty-alert');
-  if (!state.tasks.length && !state.items.length) {
-    box.innerHTML = '<p class="muted">아직 분류된 실적이 없습니다. 2단계에서 실적을 분류하세요.</p>';
-    alertEl.classList.add('hidden');
-    return;
-  }
-  let html = state.tasks.map((t) => {
-    const list = state.items.filter((i) => i.taskId === t.id);
-    return `<div class="task-box ${list.length ? '' : 'empty'}">
-      <div class="task-head"><span>${t.id}. ${esc(t.name)}</span><span class="badge">${list.length ? `${list.length}건` : '실적 없음'}</span></div>
-      ${list.length ? list.map(itemRow).join('') : '<div class="empty-note">등록된 실적이 없음. 실적을 추가하거나 보류 항목을 이 과제로 옮기세요.</div>'}
-    </div>`;
-  }).join('');
-  const hold = state.items.filter((i) => !i.taskId);
-  html += `<div class="task-box hold">
-    <div class="task-head"><span>분류 보류</span><span class="badge">${hold.length}건</span></div>
-    ${hold.length ? hold.map(itemRow).join('') : '<div class="empty-note" style="color:var(--muted)">보류 항목 없음</div>'}
-  </div>`;
-  box.innerHTML = html;
-
-  // ③ 실적 없는 과제 선제 알림
-  const empties = emptyTasks();
-  if (state.items.length && empties.length) {
-    alertEl.className = 'alert';
-    alertEl.innerHTML = `⚠ 실적이 하나도 없는 추진과제 ${empties.length}개: <b>${empties.map((t) => `${t.id}. ${esc(t.name)}`).join(' / ')}</b><br>보고서를 쓰기 전에 실적을 추가하거나 보류 항목을 옮겨 주세요.`;
-  } else if (state.items.length) {
-    alertEl.className = 'alert ok';
-    alertEl.textContent = '✔ 모든 추진과제에 실적이 1건 이상 있음.';
-  } else {
-    alertEl.className = 'alert hidden';
-  }
-}
-
-$('#tables').addEventListener('input', (e) => {
-  const row = e.target.closest('.item');
-  if (!row || e.target.dataset.field !== 'text') return;
-  const it = state.items.find((i) => i.id === row.dataset.id);
-  if (it) { it.text = e.target.value; saveItems(); }
-});
-$('#tables').addEventListener('change', (e) => {
-  const row = e.target.closest('.item');
-  if (!row || e.target.dataset.field !== 'task') return;
-  const it = state.items.find((i) => i.id === row.dataset.id);
-  if (!it) return;
-  it.taskId = e.target.value || null;
-  if (!it.taskId && !it.holdReason) it.holdReason = '사용자가 보류로 지정함';
-  if (it.taskId) it.holdReason = '';
-  saveItems();
-  renderTables();
-});
-$('#tables').addEventListener('click', (e) => {
-  if (e.target.dataset.act !== 'del') return;
-  const row = e.target.closest('.item');
-  state.items = state.items.filter((i) => i.id !== row.dataset.id);
-  saveItems();
-  renderTables();
-});
-$('#btn-add').addEventListener('click', () => {
-  refreshTasks();
-  state.items.push({
-    id: `R${Date.now().toString(36)}`, text: '', taskId: null, kind: '정성', figures: '',
-    holdReason: '직접 추가한 실적 - 추진과제 지정 필요', piiMasked: false,
-  });
-  saveItems();
-  renderTables();
-});
-$('#btn-clear').addEventListener('click', () => {
-  if (!state.items.length || !confirm('분류표를 모두 비울까요?')) return;
-  state.items = [];
-  saveItems();
-  renderTables();
 });
 
 /* ---------- 스트리밍 호출 ---------- */
@@ -275,25 +126,18 @@ async function streamPost(url, body, onChunk) {
   return full;
 }
 
-/* ---------- 4단계: 보고서 초안 ---------- */
+/* ---------- 보고서 초안 (실적 원문 → 한 번에 작성) ---------- */
 $('#btn-report').addEventListener('click', async () => {
   refreshTasks();
   const status = $('#report-status');
-  if (!state.tasks.length) return setStatus(status, '추진과제 목록을 입력하세요.', true);
-  const confirmed = state.items.filter((i) => i.taskId && i.text.trim());
-  if (!confirmed.length) return setStatus(status, '분류된 실적이 없음. 먼저 실적을 분류하세요.', true);
-
-  const empties = emptyTasks();
-  const hold = state.items.filter((i) => !i.taskId).length;
-  let msg = '';
-  if (empties.length) msg += `실적이 없는 추진과제 ${empties.length}개(${empties.map((t) => t.id).join(', ')})는 '확인 필요'로 표시됩니다.\n`;
-  if (hold) msg += `분류 보류 ${hold}건은 보고서에 반영되지 않습니다.\n`;
-  if (msg && !confirm(`${msg}\n그대로 초안을 만들까요?`)) return;
+  const raw = $('#raw-text').value;
+  if (!state.tasks.length) return setStatus(status, '1단계에서 추진과제 목록을 입력하세요.', true);
+  if (!raw.trim()) return setStatus(status, '교내 실적을 붙여 넣으세요.', true);
 
   const btn = $('#btn-report');
   btn.disabled = true;
   $('#draft').value = '';
-  setStatus(status, '초안 작성 중… (자료 검색을 켠 경우 더 걸릴 수 있음)');
+  setStatus(status, '초안 작성 중… (1~2분 걸릴 수 있음)');
   $('#step4').scrollIntoView({ behavior: 'smooth' });
   try {
     await streamPost('/api/report', {
@@ -303,9 +147,9 @@ $('#btn-report').addEventListener('click', async () => {
       useSearch: $('#use-search').checked,
       template: $('#template-text').value,
       tasks: state.tasks,
-      items: confirmed.map(({ taskId, kind, text, figures }) => ({ taskId, kind, text, figures })),
+      rawText: maskPII(raw).text,
     }, (t) => { $('#draft').value = t; updateDraftInfo(); });
-    setStatus(status, '초안 작성 완료. 아래 점검 목록과 \'확인 필요\' 칸을 확인하세요.');
+    setStatus(status, "초안 작성 완료. 아래 '제출 전 확인할 것'을 살펴보세요.");
     runChecklist();
   } catch (err) {
     setStatus(status, err.message, true);
@@ -369,7 +213,6 @@ function runChecklist() {
   const marks = [];
   lines.forEach((l, i) => { if (/확인 필요|수치 입력/.test(l)) marks.push({ n: i + 1, l: l.trim() }); });
   const missingTasks = state.tasks.filter((t) => !text.includes(t.name.slice(0, Math.min(8, t.name.length))));
-  const empties = emptyTasks();
   const piiLeft = maskPII(text).count;
   const bad = /(입니다|합니다|했습니다|해요|있어요)/.test(text);
   const hasSearchSrc = /에 따르면/.test(text);
@@ -384,7 +227,7 @@ function runChecklist() {
   h += missingTasks.length
     ? li('bad', `초안에서 과제명이 보이지 않는 추진과제(실적 누락 가능): ${missingTasks.map((t) => esc(t.name)).join(', ')}`)
     : li('ok', '모든 추진과제가 초안에 포함됨');
-  if (!isPlan() && empties.length) h += li('bad', `분류표에서 실적이 없던 과제: ${empties.map((t) => esc(t.name)).join(', ')}`);
+  if (text.includes('※ 담당자 확인 사항')) h += li('bad', "맨 아래 <b>'※ 담당자 확인 사항'</b>을 읽고(실적이 없는 과제, 반영 못 한 실적 안내), 제출 전에 그 부분은 지우세요");
   h += piiLeft ? li('bad', `개인정보로 보이는 문자열 ${piiLeft}건 발견 - 삭제하세요`) : li('ok', '연락처·주민번호·이메일 패턴 없음 (실명은 눈으로 재확인)');
   h += bad ? li('bad', "구어체 종결('~습니다/~해요')이 보임 - 개조식(~함, ~실시)으로 수정 필요") : li('ok', '구어체 종결어미 없음');
   h += hasSearchSrc ? li('ok', "외부 자료 인용('~에 따르면') 포함 - 출처 기관·연도가 실제와 맞는지 확인") : li('', "외부 자료 인용 없음 (필요 시 '자료 검색' 옵션을 켜고 다시 생성)");
@@ -408,7 +251,7 @@ $('#btn-download').addEventListener('click', () => {
   URL.revokeObjectURL(a.href);
 });
 
-/* ---------- 5단계: 부분 재작성 ---------- */
+/* ---------- 부분 다시 쓰기 ---------- */
 $('#btn-rewrite').addEventListener('click', async () => {
   const ta = $('#draft');
   const status = $('#rewrite-status');

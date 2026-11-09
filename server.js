@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import health from './api/health.js';
 import report from './api/report.js';
+import plan from './api/plan.js';
 import rewrite from './api/rewrite.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -20,6 +21,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/health', health);
 app.post('/api/report', report);
+app.post('/api/plan', plan);
 app.post('/api/rewrite', rewrite);
 
 app.listen(PORT, () => {
