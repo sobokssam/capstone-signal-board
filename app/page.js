@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { maskPII } from '@/lib/pii';
 import { parseHwpx, fillHwpx, slotsToPromptText } from '@/lib/hwpx';
+import { DOC_TYPES, DOC_ORDER } from '@/lib/docTypes';
 
 function parseJsonLoose(text) {
   const s = text.indexOf('{');
@@ -84,6 +85,8 @@ async function resizeImage(file, max = 1024, quality = 0.75) {
 const MAX_PHOTOS = 8;
 let activitySeq = 1;
 const newActivity = () => ({ id: activitySeq++, name: '', note: '', images: [] });
+// 문서 종류마다 따로 보관하는 내용 (탭을 바꿔도 지워지지 않음)
+const emptyDoc = () => ({ template: '', memo: '', classification: '', draft: '', hwpx: null, fillReport: null, editClass: false });
 
 export default function Home() {
   const [activities, setActivities] = useState([newActivity()]);
@@ -91,27 +94,32 @@ export default function Home() {
   const [password, setPassword] = useState('');
   const [projectName, setProjectName] = useState('');
   const [tasks, setTasks] = useState('');
-  const [template, setTemplate] = useState('');
-  const [memo, setMemo] = useState('');
-
-  const [classification, setClassification] = useState('');
-  const [editClass, setEditClass] = useState(false);
-  const [draft, setDraft] = useState('');
+  const [guideline, setGuideline] = useState('');
+  const [docType, setDocType] = useState('report');
+  const [docs, setDocs] = useState(() => Object.fromEntries(DOC_ORDER.map((k) => [k, emptyDoc()])));
+  const T = DOC_TYPES[docType];
+  const { template, memo, classification, draft, hwpx, fillReport, editClass } = docs[docType];
+  const patchDoc = (type, patch) =>
+    setDocs((d) => ({ ...d, [type]: { ...d[type], ...(typeof patch === 'function' ? patch(d[type]) : patch) } }));
+  const setter = (key) => (v) => patchDoc(docType, (cur) => ({ [key]: typeof v === 'function' ? v(cur[key]) : v }));
+  const setTemplate = setter('template');
+  const setMemo = setter('memo');
+  const setClassification = setter('classification');
+  const setEditClass = setter('editClass');
+  const setDraft = setter('draft');
   const [instruction, setInstruction] = useState('');
   const [selection, setSelection] = useState(null);
 
   const [loading, setLoading] = useState('');
   const [message, setMessage] = useState(null);
-  const [hwpx, setHwpx] = useState(null); // { name, buffer, slots, tableCount }
-  const [fillReport, setFillReport] = useState(null);
   const draftRef = useRef(null);
 
   function prepareInputs() {
     let total = 0;
     const m = (t) => { const r = maskPII(t); total += r.count; return r.text; };
-    const masked = { projectName: m(projectName), tasks: m(tasks), template: m(template), memo: m(memo) };
+    const masked = { docType, projectName: m(projectName), guideline: m(guideline), tasks: m(tasks), template: m(template), memo: m(memo) };
     if (total > 0) {
-      setTasks(masked.tasks); setTemplate(masked.template); setMemo(masked.memo); setProjectName(masked.projectName);
+      setTasks(masked.tasks); setTemplate(masked.template); setMemo(masked.memo); setProjectName(masked.projectName); setGuideline(masked.guideline);
     }
     return { masked, total };
   }
@@ -136,15 +144,16 @@ export default function Home() {
   }
 
   async function runClassify() {
-    if (!tasks.trim() || !memo.trim()) {
-      setMessage({ type: 'error', text: '추진과제 목록과 실적 메모를 입력해 주세요.' });
+    if ((T.tasksRequired && !tasks.trim()) || !memo.trim()) {
+      setMessage({ type: 'error', text: T.tasksRequired ? `추진과제 목록과 ${T.memoLabel}를 입력해 주세요.` : `${T.memoLabel}를 입력해 주세요.` });
       return;
     }
     const { masked, total } = prepareInputs();
     setMessage(total ? { type: 'info', text: `개인정보로 보이는 항목 ${total}건을 가명·삭제 처리한 뒤 전송했습니다. 입력란에서 결과를 확인하세요.` } : null);
-    setLoading('classify'); setClassification(''); setEditClass(false);
+    const type = docType;
+    setLoading('classify'); patchDoc(type, { classification: '', editClass: false });
     try {
-      await callApi({ mode: 'classify', ...masked }, setClassification);
+      await callApi({ mode: 'classify', ...masked }, (acc) => patchDoc(type, { classification: acc }));
     } catch (e) {
       setMessage({ type: 'error', text: e.message });
     } finally { setLoading(''); }
@@ -152,9 +161,10 @@ export default function Home() {
 
   async function runDraft() {
     const { masked } = prepareInputs();
-    setLoading('draft'); setDraft('');
+    const type = docType;
+    setLoading('draft'); patchDoc(type, { draft: '' });
     try {
-      await callApi({ mode: 'draft', ...masked, classification }, setDraft);
+      await callApi({ mode: 'draft', ...masked, classification }, (acc) => patchDoc(type, { draft: acc }));
     } catch (e) {
       setMessage({ type: 'error', text: e.message });
     } finally { setLoading(''); }
@@ -172,16 +182,17 @@ export default function Home() {
     const { start, end, text } = selection;
     const before = draft.slice(0, start);
     const after = draft.slice(end);
+    const type = docType;
     setLoading('rewrite');
     try {
       await callApi(
         { mode: 'rewrite', projectName, draft, target: text, instruction },
-        (acc) => setDraft(before + acc + after)
+        (acc) => patchDoc(type, { draft: before + acc + after })
       );
       setSelection(null);
     } catch (e) {
       setMessage({ type: 'error', text: e.message });
-      setDraft(before + text + after);
+      patchDoc(type, { draft: before + text + after });
     } finally { setLoading(''); }
   }
 
@@ -257,9 +268,7 @@ export default function Home() {
       try {
         const buffer = await f.arrayBuffer();
         const { slots, outline, tableCount } = await parseHwpx(buffer);
-        setHwpx({ name: f.name, buffer, slots, tableCount });
-        setTemplate(outline);
-        setFillReport(null);
+        patchDoc(docType, { hwpx: { name: f.name, buffer, slots, tableCount }, template: outline, fillReport: null });
         const blanks = slots.filter((s) => s.fillable && !s.text).length;
         setMessage({ type: 'info', text: `한글 양식을 읽었습니다: 문단·칸 ${slots.length}개, 표 ${tableCount}개, 빈칸 ${blanks}개. 초안을 만든 뒤 3단계에서 이 양식에 채워 넣을 수 있습니다.` });
       } catch (err) {
@@ -267,17 +276,19 @@ export default function Home() {
       }
       return;
     }
-    try { setTemplate(await readTextFile(f)); setHwpx(null); }
+    try { const text = await readTextFile(f); patchDoc(docType, { template: text, hwpx: null }); }
     catch (err) { setMessage({ type: 'error', text: err.message }); }
   }
 
   async function runFill() {
     if (!hwpx || !draft.trim()) return;
-    setLoading('fill'); setFillReport(null); setMessage(null);
+    const type = docType;
+    setLoading('fill'); patchDoc(type, { fillReport: null }); setMessage(null);
     try {
       const raw = await callApi(
         {
           mode: 'fill',
+          docType: type,
           projectName: maskPII(projectName).text,
           draft: maskPII(draft).text,
           memo: maskPII(memo).text,
@@ -287,9 +298,9 @@ export default function Home() {
       );
       const plan = parseJsonLoose(raw);
       const { blob, applied, skipped } = await fillHwpx(hwpx.buffer, plan);
-      const base = hwpx.name.replace(/\.hwpx$/i, '');
-      downloadBlob(blob, `${base}_작성.hwpx`);
-      setFillReport({ applied, skipped, notes: Array.isArray(plan.notes) ? plan.notes : [], blob, filename: `${base}_작성.hwpx` });
+      const filename = `${hwpx.name.replace(/\.hwpx$/i, '')}_${DOC_TYPES[type].label}_작성.hwpx`;
+      downloadBlob(blob, filename);
+      patchDoc(type, { fillReport: { applied, skipped, notes: Array.isArray(plan.notes) ? plan.notes : [], blob, filename } });
     } catch (e) {
       setMessage({ type: 'error', text: e.message });
     } finally { setLoading(''); }
@@ -301,6 +312,9 @@ export default function Home() {
   }
 
   const stage = draft ? 3 : classification ? 2 : 1;
+  function switchDoc(type) {
+    setDocType(type); setSelection(null); setMessage(null);
+  }
   const stageClass = (n) => (n === stage ? 'on' : n < stage ? 'done' : '');
 
   return (
@@ -309,20 +323,34 @@ export default function Home() {
       <div className="topbar-inner">
         <div className="brand">
           <span className="brand-mark"><Sprout size={22} /></span>
-          보고서 새싹
+          보고서 뚝딱!
         </div>
         <ol className="progress">
           <li className={stageClass(1)}>① 자료 입력</li>
-          <li className={stageClass(2)}>② 분류표</li>
-          <li className={stageClass(3)}>③ 보고서 초안</li>
+          <li className={stageClass(2)}>② {T.step2}</li>
+          <li className={stageClass(3)}>③ {T.label} 초안</li>
         </ol>
       </div>
     </header>
     <main>
+      <nav className="doc-tabs" aria-label="문서 종류">
+        {DOC_ORDER.map((k) => {
+          const d = docs[k];
+          const state = d.draft ? '초안 있음' : d.classification ? '정리 중' : d.memo ? '입력 중' : '';
+          return (
+            <button key={k} className={k === docType ? 'on' : ''} onClick={() => switchDoc(k)} aria-pressed={k === docType}>
+              <span className="tab-icon" aria-hidden="true">{DOC_TYPES[k].icon}</span>
+              {DOC_TYPES[k].label}
+              {state && <span className="tab-state">{state}</span>}
+            </button>
+          );
+        })}
+      </nav>
+
       <div className="hero">
         <div>
-          <h1>공모사업 결과 보고서, 초안부터 가볍게</h1>
-          <p>자료를 넣으면 추진과제별로 나누고 개조식 초안을 만들어 드려요.<br />
+          <h1>{T.hero[0]}</h1>
+          <p>{T.hero[1]}<br />
             입력하지 않은 수치는 지어내지 않고 빈칸으로 남겨 둡니다.</p>
         </div>
         <HeroArt />
@@ -330,7 +358,7 @@ export default function Home() {
 
       <section>
         <h2><span className="step">1</span>자료 입력</h2>
-        <p className="section-desc">사업명, 추진과제, 양식, 활동 사진과 실적 메모를 넣어 주세요.</p>
+        <p className="section-desc">사업명·공고문·추진과제는 세 문서가 함께 쓰고, 양식·메모·초안은 문서마다 따로 보관됩니다. (새로고침하면 지워져요)</p>
         <label>접속 비밀번호</label>
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
 
@@ -338,22 +366,27 @@ export default function Home() {
         <input type="text" value={projectName} onChange={(e) => setProjectName(e.target.value)}
           placeholder="예: 2026 디지털 선도학교 운영" />
 
-        <label>추진과제 목록<span className="hint">한 줄에 하나씩</span></label>
+        <label>공고문·운영 지침 요약<span className="hint">신청 자격, 필수 활동, 심사 기준, 예산 기준 등 (선택)</span></label>
+        <textarea rows={3} value={guideline} onChange={(e) => setGuideline(e.target.value)}
+          placeholder={'- 신청 자격: 1인 1기기 보급 완료교\n- 필수: 교원 연수 연 2회 이상, 수업 공개 1회\n- 심사 기준: 필요성 20, 계획 구체성 40, 추진 역량 20, 확산 20'} />
+
+        <label>추진과제 목록<span className="hint">{T.tasksHint}</span></label>
         <textarea rows={5} value={tasks} onChange={(e) => setTasks(e.target.value)}
           placeholder={'1. 교원 디지털 역량 강화\n2. AI 활용 수업 모델 개발\n3. 학부모·지역 연계 디지털 소양 교육'} />
 
-        <label>표준 양식<span className="hint">교육청 한글 양식(.hwpx)을 올리거나 목차를 붙여 넣으세요 (없으면 기본 기호 체계)</span></label>
+        <label>{T.label} 양식<span className="hint">교육청 한글 양식(.hwpx)을 올리거나 목차를 붙여 넣으세요 (없으면 기본 목차)</span></label>
         {hwpx && (
           <div className="hwpx-badge">
             <span>📄 {hwpx.name}</span>
             <span className="hint">이 양식에 맞춰 초안을 쓰고, 3단계에서 양식 파일에 채워 넣습니다</span>
-            <button className="ghost small" onClick={() => { setHwpx(null); setTemplate(''); setFillReport(null); }}>양식 빼기</button>
+            <button className="ghost small" onClick={() => patchDoc(docType, { hwpx: null, template: '', fillReport: null })}>양식 빼기</button>
           </div>
         )}
         <textarea rows={6} value={template} onChange={(e) => setTemplate(e.target.value)}
-          placeholder={'Ⅰ. 사업 개요\nⅡ. 추진과제별 운영 실적\nⅢ. 성과 및 시사점\nⅣ. 향후 계획'} />
+          placeholder={T.templatePlaceholder} />
         <input className="file" type="file" accept=".hwpx,.hwp,.txt,.md" onChange={onTemplateFile} />
 
+        {T.showPhotos && (<>
         <label>활동 사진·활동명<span className="hint">AI가 사진에서 확인되는 사실만 정리해 실적 메모로 만들어 줍니다</span></label>
         {activities.map((a, idx) => (
           <div key={a.id} className="activity">
@@ -396,15 +429,16 @@ export default function Home() {
             </div>
           </div>
         )}
+        </>)}
 
-        <label>실적 메모<span className="hint">개조식·단어 나열도 가능</span></label>
+        <label>{T.memoLabel}<span className="hint">{T.memoHint}</span></label>
         <textarea rows={8} value={memo} onChange={(e) => setMemo(e.target.value)}
-          placeholder={'- 5월 교사 연수 2회, 에듀테크 활용\n- 4학년 과학 AI 수업 공개\n- 학부모 대상 디지털 소양 특강'} />
+          placeholder={T.memoPlaceholder} />
         <input className="file" type="file" accept=".txt,.md,.csv" onChange={(e) => onFile(e, setMemo)} />
 
         <div className="row">
           <button onClick={runClassify} disabled={!!loading}>
-            {loading === 'classify' ? '분류 중…' : '추진과제별 분류표 만들기'}
+            {loading === 'classify' ? '정리 중…' : T.classifyButton}
           </button>
         </div>
         {message && <div className={`notice ${message.type === 'error' ? 'error' : ''}`}>{message.text}</div>}
@@ -412,7 +446,7 @@ export default function Home() {
 
       {classification && (
         <section>
-          <h2><span className="step">2</span>분류표 · 실적 없는 과제 · 분류 보류 확인</h2>
+          <h2><span className="step">2</span>{T.step2Title}</h2>
           {editClass ? (
             <textarea rows={16} value={classification} onChange={(e) => setClassification(e.target.value)} />
           ) : (
@@ -420,10 +454,10 @@ export default function Home() {
           )}
           <div className="row">
             <button className="ghost" onClick={() => setEditClass(!editClass)} disabled={!!loading}>
-              {editClass ? '표로 보기' : '분류표 직접 고치기'}
+              {editClass ? '표로 보기' : `${T.step2} 직접 고치기`}
             </button>
             <button onClick={runDraft} disabled={!!loading}>
-              {loading === 'draft' ? '초안 작성 중…' : '이 분류대로 보고서 초안 작성'}
+              {loading === 'draft' ? '초안 작성 중…' : T.draftButton}
             </button>
           </div>
         </section>
@@ -431,13 +465,13 @@ export default function Home() {
 
       {draft && (
         <section>
-          <h2><span className="step">3</span>보고서 초안</h2>
+          <h2><span className="step">3</span>{T.label} 초안</h2>
           <textarea ref={draftRef} className="doc" value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onSelect={captureSelection} onMouseUp={captureSelection} onKeyUp={captureSelection} />
           <div className="row">
             <button className="ghost" onClick={copyDraft} disabled={!!loading}>전체 복사</button>
-            <span className="hint">{draft.length.toLocaleString()}자 (A4 1~2장 ≈ 1,800~3,000자)</span>
+            <span className="hint">{draft.length.toLocaleString()}자 ({T.lengthHint})</span>
           </div>
 
           <div className="fill-box">
@@ -466,7 +500,7 @@ export default function Home() {
                 )}
               </>
             ) : (
-              <p className="section-desc">1단계 '표준 양식'에 교육청 한글 양식(.hwpx)을 올리면, 이 초안을 그 양식 파일에 채워서 내려받을 수 있습니다.</p>
+              <p className="section-desc">1단계 '양식'에 교육청 한글 양식(.hwpx)을 올리면, 이 초안을 그 양식 파일에 채워서 내려받을 수 있습니다.</p>
             )}
           </div>
 

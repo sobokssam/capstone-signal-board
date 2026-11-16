@@ -192,3 +192,27 @@ mark { background: #fff1a8; border-radius: 4px; padding: 0 2px; }
   section { padding: 20px 18px; }
   .progress li { font-size: 0.72rem; padding: 3px 9px; }
 }
+
+/* 문서 종류 탭 */
+.doc-tabs {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+  margin: 0 0 16px;
+}
+.doc-tabs button {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 14px 10px; border-radius: 18px;
+  background: #fff; color: var(--text); border: 2px solid var(--line);
+  font-size: 1rem; font-weight: 700; box-shadow: none;
+}
+.doc-tabs button:hover { background: var(--green-pale); border-color: var(--line-strong); }
+.doc-tabs button.on {
+  background: var(--green-soft); border-color: var(--green); color: var(--green-hover);
+}
+.doc-tabs .tab-icon { font-size: 1.4rem; line-height: 1; }
+.doc-tabs .tab-state {
+  font-size: 0.7rem; font-weight: 600; color: var(--green);
+  background: #fff; border-radius: 999px; padding: 1px 8px;
+}
+@media (max-width: 560px) {
+  .doc-tabs button { font-size: 0.88rem; padding: 10px 6px; }
+}

@@ -1,8 +1,8 @@
 import './globals.css';
 
 export const metadata = {
-  title: '공모사업 결과 보고서 초안 도우미',
-  description: '추진과제별 분류표와 개조식 결과 보고서 초안 작성',
+  title: '보고서 뚝딱! — 공모사업 신청서·계획서·보고서 초안',
+  description: '공모사업 신청서, 운영 계획서, 결과 보고서 개조식 초안 작성',
 };
 
 export default function RootLayout({ children }) {
