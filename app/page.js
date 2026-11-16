@@ -1,0 +1,358 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { maskPII } from '@/lib/pii';
+
+// 마크다운 표·제목만 간단히 렌더링 (분류표 표시용)
+function SimpleMarkdown({ text }) {
+  const lines = text.split('\n');
+  const blocks = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.trim().startsWith('|')) {
+      const rows = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        const cells = lines[i].trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+        if (!cells.every((c) => /^:?-{2,}:?$/.test(c))) rows.push(cells);
+        i++;
+      }
+      const [head, ...body] = rows;
+      blocks.push(
+        <table key={blocks.length}>
+          <thead><tr>{head.map((c, k) => <th key={k}>{c}</th>)}</tr></thead>
+          <tbody>{body.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
+        </table>
+      );
+      continue;
+    }
+    if (line.startsWith('#')) {
+      blocks.push(<h3 key={blocks.length}>{line.replace(/^#+\s*/, '')}</h3>);
+    } else {
+      blocks.push(<div key={blocks.length}>{line || ' '}</div>);
+    }
+    i++;
+  }
+  return <div className="result">{blocks}</div>;
+}
+
+async function readTextFile(file) {
+  const name = file.name.toLowerCase();
+  if (!/\.(txt|md|csv)$/.test(name)) {
+    throw new Error('지금은 .txt / .md / .csv 파일만 읽을 수 있습니다. 한글(.hwp) 문서는 내용을 복사해 붙여 넣어 주세요.');
+  }
+  return await file.text();
+}
+
+// 사진을 줄여서 JPEG로 변환 (전송량 절감 + 위치정보 등 EXIF 제거)
+async function resizeImage(file, max = 1024, quality = 0.75) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error(`${file.name}: 이 사진 형식을 열 수 없습니다. (아이폰 HEIC는 JPG로 바꿔 올려 주세요)`));
+      i.src = url;
+    });
+    const scale = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * scale);
+    c.height = Math.round(img.height * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', quality);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+const MAX_PHOTOS = 8;
+let activitySeq = 1;
+const newActivity = () => ({ id: activitySeq++, name: '', note: '', images: [] });
+
+export default function Home() {
+  const [activities, setActivities] = useState([newActivity()]);
+  const [activityOut, setActivityOut] = useState('');
+  const [password, setPassword] = useState('');
+  const [projectName, setProjectName] = useState('');
+  const [tasks, setTasks] = useState('');
+  const [template, setTemplate] = useState('');
+  const [memo, setMemo] = useState('');
+
+  const [classification, setClassification] = useState('');
+  const [editClass, setEditClass] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [instruction, setInstruction] = useState('');
+  const [selection, setSelection] = useState(null);
+
+  const [loading, setLoading] = useState('');
+  const [message, setMessage] = useState(null);
+  const draftRef = useRef(null);
+
+  function prepareInputs() {
+    let total = 0;
+    const m = (t) => { const r = maskPII(t); total += r.count; return r.text; };
+    const masked = { projectName: m(projectName), tasks: m(tasks), template: m(template), memo: m(memo) };
+    if (total > 0) {
+      setTasks(masked.tasks); setTemplate(masked.template); setMemo(masked.memo); setProjectName(masked.projectName);
+    }
+    return { masked, total };
+  }
+
+  async function callApi(payload, onChunk) {
+    const res = await fetch('/api/generate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...payload, password }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let acc = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      acc += decoder.decode(value, { stream: true });
+      onChunk(acc);
+    }
+    return acc;
+  }
+
+  async function runClassify() {
+    if (!tasks.trim() || !memo.trim()) {
+      setMessage({ type: 'error', text: '추진과제 목록과 실적 메모를 입력해 주세요.' });
+      return;
+    }
+    const { masked, total } = prepareInputs();
+    setMessage(total ? { type: 'info', text: `개인정보로 보이는 항목 ${total}건을 가명·삭제 처리한 뒤 전송했습니다. 입력란에서 결과를 확인하세요.` } : null);
+    setLoading('classify'); setClassification(''); setEditClass(false);
+    try {
+      await callApi({ mode: 'classify', ...masked }, setClassification);
+    } catch (e) {
+      setMessage({ type: 'error', text: e.message });
+    } finally { setLoading(''); }
+  }
+
+  async function runDraft() {
+    const { masked } = prepareInputs();
+    setLoading('draft'); setDraft('');
+    try {
+      await callApi({ mode: 'draft', ...masked, classification }, setDraft);
+    } catch (e) {
+      setMessage({ type: 'error', text: e.message });
+    } finally { setLoading(''); }
+  }
+
+  function captureSelection() {
+    const el = draftRef.current;
+    if (!el) return;
+    const { selectionStart: s, selectionEnd: e } = el;
+    setSelection(e > s ? { start: s, end: e, text: draft.slice(s, e) } : null);
+  }
+
+  async function runRewrite() {
+    if (!selection) return;
+    const { start, end, text } = selection;
+    const before = draft.slice(0, start);
+    const after = draft.slice(end);
+    setLoading('rewrite');
+    try {
+      await callApi(
+        { mode: 'rewrite', projectName, draft, target: text, instruction },
+        (acc) => setDraft(before + acc + after)
+      );
+      setSelection(null);
+    } catch (e) {
+      setMessage({ type: 'error', text: e.message });
+      setDraft(before + text + after);
+    } finally { setLoading(''); }
+  }
+
+  function updateActivity(id, patch) {
+    setActivities((list) => list.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+  }
+
+  async function addPhotos(id, files) {
+    const target = activities.find((a) => a.id === id);
+    const room = MAX_PHOTOS - target.images.length;
+    const picked = Array.from(files).slice(0, room);
+    if (files.length > room) setMessage({ type: 'error', text: `활동 하나에 사진은 ${MAX_PHOTOS}장까지 넣을 수 있습니다.` });
+    try {
+      const resized = [];
+      for (const f of picked) resized.push(await resizeImage(f));
+      setActivities((list) => list.map((a) => (a.id === id ? { ...a, images: [...a.images, ...resized] } : a)));
+    } catch (e) {
+      setMessage({ type: 'error', text: e.message });
+    }
+  }
+
+  async function runDescribe() {
+    const targets = activities.filter((a) => a.name.trim() || a.images.length);
+    if (!targets.length) {
+      setMessage({ type: 'error', text: '활동명이나 사진을 하나 이상 넣어 주세요.' });
+      return;
+    }
+    setLoading('describe'); setActivityOut(''); setMessage(null);
+    const m = (t) => maskPII(t).text;
+    let done = '';
+    try {
+      // 요청 크기 제한을 피하려고 활동 하나씩 차례로 보냄
+      for (const a of targets) {
+        const result = await callApi(
+          {
+            mode: 'describe', projectName: m(projectName), tasks: m(tasks),
+            activity: { name: m(a.name), note: m(a.note), images: a.images },
+          },
+          (acc) => setActivityOut(done + acc)
+        );
+        done += result.trim() + '\n\n';
+        setActivityOut(done);
+      }
+    } catch (e) {
+      setMessage({ type: 'error', text: e.message });
+    } finally { setLoading(''); }
+  }
+
+  function appendToMemo() {
+    setMemo((prev) => (prev.trim() ? prev.trimEnd() + '\n\n' : '') + activityOut.trim());
+    setActivityOut('');
+    setMessage({ type: 'info', text: '정리한 내용을 실적 메모에 추가했습니다. [수치 입력]·[확인 필요] 칸을 채운 뒤 분류표를 만드세요.' });
+  }
+
+  async function onFile(e, setter) {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try { setter(await readTextFile(f)); }
+    catch (err) { setMessage({ type: 'error', text: err.message }); }
+    e.target.value = '';
+  }
+
+  async function copyDraft() {
+    await navigator.clipboard.writeText(draft);
+    setMessage({ type: 'info', text: '초안을 복사했습니다. 한글 문서에 붙여 넣으세요.' });
+  }
+
+  return (
+    <main>
+      <h1>공모사업 결과 보고서 초안 도우미</h1>
+      <p className="sub">분류표 확인 → 보고서 초안 → 부분 다시 쓰기. 입력되지 않은 수치는 만들지 않고 빈칸으로 남깁니다.</p>
+
+      <section>
+        <h2><span className="step">1</span>자료 입력</h2>
+        <label>접속 비밀번호</label>
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+
+        <label>사업명</label>
+        <input type="text" value={projectName} onChange={(e) => setProjectName(e.target.value)}
+          placeholder="예: 2026 디지털 선도학교 운영" />
+
+        <label>추진과제 목록<span className="hint">한 줄에 하나씩</span></label>
+        <textarea rows={5} value={tasks} onChange={(e) => setTasks(e.target.value)}
+          placeholder={'1. 교원 디지털 역량 강화\n2. AI 활용 수업 모델 개발\n3. 학부모·지역 연계 디지털 소양 교육'} />
+
+        <label>표준 양식<span className="hint">목차·기호를 붙여 넣거나 .txt 첨부 (없으면 기본 기호 체계)</span></label>
+        <textarea rows={6} value={template} onChange={(e) => setTemplate(e.target.value)}
+          placeholder={'Ⅰ. 사업 개요\nⅡ. 추진과제별 운영 실적\nⅢ. 성과 및 시사점\nⅣ. 향후 계획'} />
+        <input className="file" type="file" accept=".txt,.md,.csv" onChange={(e) => onFile(e, setTemplate)} />
+
+        <label>활동 사진·활동명<span className="hint">AI가 사진에서 확인되는 사실만 정리해 실적 메모로 만들어 줍니다</span></label>
+        {activities.map((a, idx) => (
+          <div key={a.id} className="activity">
+            <div className="row" style={{ marginTop: 0 }}>
+              <strong>활동 {idx + 1}</strong>
+              {activities.length > 1 && (
+                <button className="ghost small" onClick={() => setActivities((l) => l.filter((x) => x.id !== a.id))}>삭제</button>
+              )}
+            </div>
+            <input type="text" value={a.name} onChange={(e) => updateActivity(a.id, { name: e.target.value })}
+              placeholder="활동명 (예: 4학년 AI 활용 과학 수업 공개)" style={{ marginTop: 8 }} />
+            <input type="text" value={a.note} onChange={(e) => updateActivity(a.id, { note: e.target.value })}
+              placeholder="짧은 메모 (선택, 예: 6.12. 학부모 20명 참관)" style={{ marginTop: 6 }} />
+            <input className="file" type="file" accept="image/*" multiple
+              onChange={(e) => { addPhotos(a.id, e.target.files); e.target.value = ''; }} style={{ marginTop: 6 }} />
+            {a.images.length > 0 && (
+              <div className="thumbs">
+                {a.images.map((src, k) => (
+                  <div key={k} className="thumb">
+                    <img src={src} alt={`활동 ${idx + 1} 사진 ${k + 1}`} />
+                    <button onClick={() => updateActivity(a.id, { images: a.images.filter((_, j) => j !== k) })}>×</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+        <div className="row">
+          <button className="ghost" onClick={() => setActivities((l) => [...l, newActivity()])} disabled={!!loading}>+ 활동 추가</button>
+          <button onClick={runDescribe} disabled={!!loading}>
+            {loading === 'describe' ? '사진 정리 중…' : 'AI로 실적 메모 만들기'}
+          </button>
+        </div>
+        {activityOut && (
+          <div className="activity-out">
+            <div className="result">{activityOut}</div>
+            <div className="row">
+              <button onClick={appendToMemo} disabled={!!loading}>실적 메모에 추가</button>
+              <button className="ghost" onClick={() => setActivityOut('')} disabled={!!loading}>버리기</button>
+            </div>
+          </div>
+        )}
+
+        <label>실적 메모<span className="hint">개조식·단어 나열도 가능</span></label>
+        <textarea rows={8} value={memo} onChange={(e) => setMemo(e.target.value)}
+          placeholder={'- 5월 교사 연수 2회, 에듀테크 활용\n- 4학년 과학 AI 수업 공개\n- 학부모 대상 디지털 소양 특강'} />
+        <input className="file" type="file" accept=".txt,.md,.csv" onChange={(e) => onFile(e, setMemo)} />
+
+        <div className="row">
+          <button onClick={runClassify} disabled={!!loading}>
+            {loading === 'classify' ? '분류 중…' : '추진과제별 분류표 만들기'}
+          </button>
+        </div>
+        {message && <div className={`notice ${message.type === 'error' ? 'error' : ''}`}>{message.text}</div>}
+      </section>
+
+      {classification && (
+        <section>
+          <h2><span className="step">2</span>분류표 · 실적 없는 과제 · 분류 보류 확인</h2>
+          {editClass ? (
+            <textarea rows={16} value={classification} onChange={(e) => setClassification(e.target.value)} />
+          ) : (
+            <SimpleMarkdown text={classification} />
+          )}
+          <div className="row">
+            <button className="ghost" onClick={() => setEditClass(!editClass)} disabled={!!loading}>
+              {editClass ? '표로 보기' : '분류표 직접 고치기'}
+            </button>
+            <button onClick={runDraft} disabled={!!loading}>
+              {loading === 'draft' ? '초안 작성 중…' : '이 분류대로 보고서 초안 작성'}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {draft && (
+        <section>
+          <h2><span className="step">3</span>보고서 초안</h2>
+          <textarea ref={draftRef} className="doc" value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onSelect={captureSelection} onMouseUp={captureSelection} onKeyUp={captureSelection} />
+          <div className="row">
+            <button className="ghost" onClick={copyDraft} disabled={!!loading}>전체 복사</button>
+            <span className="hint">{draft.length.toLocaleString()}자 (A4 1~2장 ≈ 1,800~3,000자)</span>
+          </div>
+
+          <label>부분 다시 쓰기<span className="hint">초안에서 고칠 부분을 마우스로 드래그한 뒤 요청을 적으세요</span></label>
+          {selection
+            ? <div className="notice">선택됨: <mark>{selection.text.slice(0, 120)}{selection.text.length > 120 ? '…' : ''}</mark></div>
+            : <div className="notice">선택된 부분이 없습니다.</div>}
+          <input type="text" value={instruction} onChange={(e) => setInstruction(e.target.value)}
+            placeholder="예: 정량 실적이 드러나게 / 더 간결하게 / 시사점을 구체적으로" style={{ marginTop: 8 }} />
+          <div className="row">
+            <button onClick={runRewrite} disabled={!selection || !!loading}>
+              {loading === 'rewrite' ? '다시 쓰는 중…' : '선택 부분만 다시 쓰기'}
+            </button>
+          </div>
+        </section>
+      )}
+    </main>
+  );
+}
