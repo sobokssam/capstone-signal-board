@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { maskPII } from '@/lib/pii';
 import { parseHwpx, fillHwpx, slotsToPromptText } from '@/lib/hwpx';
 import { DOC_TYPES, DOC_ORDER } from '@/lib/docTypes';
+import Intro from './Intro';
 
 function parseJsonLoose(text) {
   const s = text.indexOf('{');
@@ -319,6 +320,7 @@ export default function Home() {
 
   return (
     <>
+    <Intro />
     <header className="topbar">
       <div className="topbar-inner">
         <div className="brand">

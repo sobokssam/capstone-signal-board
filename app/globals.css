@@ -216,3 +216,81 @@ mark { background: #fff1a8; border-radius: 4px; padding: 0 2px; }
 @media (max-width: 560px) {
   .doc-tabs button { font-size: 0.88rem; padding: 10px 6px; }
 }
+
+/* 인트로: 망치 쾅 → 보고서 뚝딱 */
+.intro {
+  position: fixed; inset: 0; z-index: 100;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 42%, #ffffff 0%, #f1f8e6 45%, #e3f1cf 100%);
+  cursor: pointer;
+  animation: intro-out 0.45s ease-in 2.25s forwards;
+}
+.intro.leaving { animation: intro-out 0.25s ease-in forwards; }
+@keyframes intro-out { to { opacity: 0; visibility: hidden; } }
+
+.intro-stage { display: flex; flex-direction: column; align-items: center; animation: intro-shake 0.32s linear 0.62s; }
+@keyframes intro-shake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-5px, 3px); }
+  40% { transform: translate(5px, -2px); }
+  60% { transform: translate(-3px, 2px); }
+  80% { transform: translate(2px, -1px); }
+}
+.intro svg * { transform-box: view-box; }
+
+/* 망치: 들어 올렸다가 → 쾅 → 튕겨 올라가며 사라짐 */
+.intro-hammer {
+  transform-origin: 232px 166px;
+  transform: rotate(40deg);
+  animation: intro-hammer 1.15s cubic-bezier(.5, 0, .5, 1) forwards;
+}
+@keyframes intro-hammer {
+  0%   { transform: rotate(40deg); opacity: 1; }
+  42%  { transform: rotate(64deg); }                       /* 힘껏 들어 올림 */
+  54%  { transform: rotate(-2deg); animation-timing-function: ease-out; } /* 쾅 */
+  62%  { transform: rotate(6deg); opacity: 1; }
+  75%  { opacity: 1; }
+  100% { transform: rotate(72deg) translate(30px, 0); opacity: 0; }
+}
+
+/* 충격선과 '쾅!' */
+.intro-burst { transform-origin: 136px 180px; transform: scale(0); opacity: 0; animation: intro-burst 0.5s ease-out 0.62s forwards; }
+@keyframes intro-burst { 0% { transform: scale(0.3); opacity: 1; } 70% { opacity: 1; } 100% { transform: scale(1.35); opacity: 0; } }
+.intro-bang { transform-origin: 80px 140px; transform: scale(0); opacity: 0; animation: intro-bang 0.7s cubic-bezier(.3, 1.6, .5, 1) 0.62s forwards; }
+@keyframes intro-bang { 0% { transform: scale(0) rotate(-20deg); opacity: 1; } 45% { transform: scale(1.25) rotate(-8deg); opacity: 1; } 80% { opacity: 1; } 100% { transform: scale(1) rotate(-8deg); opacity: 0; } }
+
+/* 보고서가 뿅 */
+.intro-doc { transform-origin: 130px 165px; transform: scale(0); animation: intro-doc 0.6s cubic-bezier(.3, 1.7, .5, 1) 0.78s forwards; }
+@keyframes intro-doc { 0% { transform: translateY(14px) scale(0); } 100% { transform: translateY(0) scale(1); } }
+.intro-line { transform-origin: 106px 0; transform: scaleX(0); animation: intro-line 0.28s ease-out forwards; }
+.intro-line.l1 { animation-delay: 1.1s; }
+.intro-line.l2 { animation-delay: 1.2s; }
+.intro-line.l3 { animation-delay: 1.28s; }
+.intro-line.l4 { animation-delay: 1.36s; }
+.intro-line.l5 { animation-delay: 1.44s; }
+@keyframes intro-line { to { transform: scaleX(1); } }
+.intro-check { stroke-dasharray: 30; stroke-dashoffset: 30; animation: intro-check 0.35s ease-out 1.55s forwards; }
+@keyframes intro-check { to { stroke-dashoffset: 0; } }
+
+.intro-shadow { transform-origin: 130px 186px; animation: intro-shadow 0.5s ease-out 0.62s; }
+@keyframes intro-shadow { 30% { transform: scaleX(1.12); } }
+
+/* 반짝이 */
+.intro-spark { opacity: 0; animation: intro-spark 0.9s ease-in-out forwards; }
+.intro-spark.s1 { transform-origin: 73px 82px; animation-delay: 1.15s; }
+.intro-spark.s2 { transform-origin: 198px 65px; animation-delay: 1.3s; }
+.intro-spark.s3 { transform-origin: 194px 136px; animation-delay: 1.45s; }
+.intro-spark.s4 { transform-origin: 62px 143px; animation-delay: 1.38s; }
+@keyframes intro-spark { 0% { opacity: 0; transform: scale(0) rotate(0); } 50% { opacity: 1; transform: scale(1.2) rotate(45deg); } 100% { opacity: 0.9; transform: scale(1) rotate(90deg); } }
+
+/* 글자 */
+.intro-title {
+  margin-top: 4px; font-size: 2.2rem; font-weight: 800; letter-spacing: -0.03em; color: var(--green);
+  opacity: 0; transform: scale(0.6); animation: intro-title 0.5s cubic-bezier(.3, 1.6, .5, 1) 1.25s forwards;
+}
+@keyframes intro-title { to { opacity: 1; transform: scale(1); } }
+.intro-sub { margin-top: 6px; color: var(--text-sub); font-size: 0.95rem; opacity: 0; animation: intro-fade 0.4s ease-out 1.55s forwards; }
+.intro-skip { position: absolute; bottom: 28px; font-size: 0.78rem; color: var(--text-sub); opacity: 0; animation: intro-fade 0.4s ease-out 0.3s forwards; }
+@keyframes intro-fade { to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) { .intro { display: none; } }
