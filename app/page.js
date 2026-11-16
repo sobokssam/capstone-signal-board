@@ -231,13 +231,37 @@ export default function Home() {
     setMessage({ type: 'info', text: '초안을 복사했습니다. 한글 문서에 붙여 넣으세요.' });
   }
 
+  const stage = draft ? 3 : classification ? 2 : 1;
+  const stageClass = (n) => (n === stage ? 'on' : n < stage ? 'done' : '');
+
   return (
+    <>
+    <header className="topbar">
+      <div className="topbar-inner">
+        <div className="brand">
+          <span className="brand-mark"><Sprout size={22} /></span>
+          보고서 새싹
+        </div>
+        <ol className="progress">
+          <li className={stageClass(1)}>① 자료 입력</li>
+          <li className={stageClass(2)}>② 분류표</li>
+          <li className={stageClass(3)}>③ 보고서 초안</li>
+        </ol>
+      </div>
+    </header>
     <main>
-      <h1>공모사업 결과 보고서 초안 도우미</h1>
-      <p className="sub">분류표 확인 → 보고서 초안 → 부분 다시 쓰기. 입력되지 않은 수치는 만들지 않고 빈칸으로 남깁니다.</p>
+      <div className="hero">
+        <div>
+          <h1>공모사업 결과 보고서, 초안부터 가볍게</h1>
+          <p>자료를 넣으면 추진과제별로 나누고 개조식 초안을 만들어 드려요.<br />
+            입력하지 않은 수치는 지어내지 않고 빈칸으로 남겨 둡니다.</p>
+        </div>
+        <HeroArt />
+      </div>
 
       <section>
         <h2><span className="step">1</span>자료 입력</h2>
+        <p className="section-desc">사업명, 추진과제, 양식, 활동 사진과 실적 메모를 넣어 주세요.</p>
         <label>접속 비밀번호</label>
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
 
@@ -353,6 +377,40 @@ export default function Home() {
           </div>
         </section>
       )}
+      <p className="footer-note">실명·전화번호 등 개인정보는 전송 전에 가려집니다 · 입력 내용은 저장되지 않습니다</p>
     </main>
+    </>
+  );
+}
+
+function Sprout({ size = 24 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 21v-8" stroke="#47812c" strokeWidth="2" strokeLinecap="round" />
+      <path d="M12 13c0-4-3-6-7-6 0 4 3 6 7 6z" fill="#8cc152" />
+      <path d="M12 12c0-4 3-7 8-7 0 5-3 7-8 7z" fill="#b5d97a" />
+    </svg>
+  );
+}
+
+function HeroArt() {
+  return (
+    <svg width="150" height="110" viewBox="0 0 150 110" aria-hidden="true">
+      <ellipse cx="75" cy="100" rx="62" ry="7" fill="#d9eabf" />
+      <rect x="38" y="14" width="64" height="82" rx="10" fill="#fff" stroke="#c5d9a8" strokeWidth="2" />
+      <rect x="50" y="28" width="30" height="5" rx="2.5" fill="#b5d97a" />
+      <rect x="50" y="41" width="40" height="4" rx="2" fill="#e3f1cf" />
+      <rect x="50" y="51" width="34" height="4" rx="2" fill="#e3f1cf" />
+      <rect x="50" y="61" width="40" height="4" rx="2" fill="#e3f1cf" />
+      <rect x="50" y="71" width="26" height="4" rx="2" fill="#e3f1cf" />
+      <circle cx="44" cy="31" r="2.5" fill="#8cc152" />
+      <path d="M118 96V74" stroke="#47812c" strokeWidth="3" strokeLinecap="round" />
+      <path d="M118 76c0-9-7-14-16-14 0 9 7 14 16 14z" fill="#8cc152" />
+      <path d="M118 72c0-10 7-16 18-16 0 11-7 16-18 16z" fill="#b5d97a" />
+      <rect x="108" y="92" width="20" height="10" rx="3" fill="#f0e2a6" />
+      <circle cx="26" cy="24" r="4" fill="#fff1a8" />
+      <circle cx="134" cy="22" r="3" fill="#e3f1cf" />
+      <circle cx="20" cy="70" r="3" fill="#e3f1cf" />
+    </svg>
   );
 }
