@@ -2,6 +2,22 @@
 
 import { useRef, useState } from 'react';
 import { maskPII } from '@/lib/pii';
+import { parseHwpx, fillHwpx, slotsToPromptText } from '@/lib/hwpx';
+
+function parseJsonLoose(text) {
+  const s = text.indexOf('{');
+  const e = text.lastIndexOf('}');
+  if (s < 0 || e < s) throw new Error('AI 응답에서 채우기 정보를 찾지 못했습니다. 다시 시도해 주세요.');
+  return JSON.parse(text.slice(s, e + 1));
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 // 마크다운 표·제목만 간단히 렌더링 (분류표 표시용)
 function SimpleMarkdown({ text }) {
@@ -86,6 +102,8 @@ export default function Home() {
 
   const [loading, setLoading] = useState('');
   const [message, setMessage] = useState(null);
+  const [hwpx, setHwpx] = useState(null); // { name, buffer, slots, tableCount }
+  const [fillReport, setFillReport] = useState(null);
   const draftRef = useRef(null);
 
   function prepareInputs() {
@@ -226,6 +244,57 @@ export default function Home() {
     e.target.value = '';
   }
 
+  async function onTemplateFile(e) {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    const name = f.name.toLowerCase();
+    if (name.endsWith('.hwp')) {
+      setMessage({ type: 'error', text: '.hwp 파일은 바로 읽을 수 없습니다. 한글에서 [파일] → [다른 이름으로 저장하기] → 파일 형식 "한글 표준 문서(*.hwpx)"로 저장한 뒤 그 파일을 올려 주세요.' });
+      return;
+    }
+    if (name.endsWith('.hwpx')) {
+      try {
+        const buffer = await f.arrayBuffer();
+        const { slots, outline, tableCount } = await parseHwpx(buffer);
+        setHwpx({ name: f.name, buffer, slots, tableCount });
+        setTemplate(outline);
+        setFillReport(null);
+        const blanks = slots.filter((s) => s.fillable && !s.text).length;
+        setMessage({ type: 'info', text: `한글 양식을 읽었습니다: 문단·칸 ${slots.length}개, 표 ${tableCount}개, 빈칸 ${blanks}개. 초안을 만든 뒤 3단계에서 이 양식에 채워 넣을 수 있습니다.` });
+      } catch (err) {
+        setMessage({ type: 'error', text: err.message });
+      }
+      return;
+    }
+    try { setTemplate(await readTextFile(f)); setHwpx(null); }
+    catch (err) { setMessage({ type: 'error', text: err.message }); }
+  }
+
+  async function runFill() {
+    if (!hwpx || !draft.trim()) return;
+    setLoading('fill'); setFillReport(null); setMessage(null);
+    try {
+      const raw = await callApi(
+        {
+          mode: 'fill',
+          projectName: maskPII(projectName).text,
+          draft: maskPII(draft).text,
+          memo: maskPII(memo).text,
+          slotText: slotsToPromptText(hwpx.slots),
+        },
+        () => {}
+      );
+      const plan = parseJsonLoose(raw);
+      const { blob, applied, skipped } = await fillHwpx(hwpx.buffer, plan);
+      const base = hwpx.name.replace(/\.hwpx$/i, '');
+      downloadBlob(blob, `${base}_작성.hwpx`);
+      setFillReport({ applied, skipped, notes: Array.isArray(plan.notes) ? plan.notes : [], blob, filename: `${base}_작성.hwpx` });
+    } catch (e) {
+      setMessage({ type: 'error', text: e.message });
+    } finally { setLoading(''); }
+  }
+
   async function copyDraft() {
     await navigator.clipboard.writeText(draft);
     setMessage({ type: 'info', text: '초안을 복사했습니다. 한글 문서에 붙여 넣으세요.' });
@@ -273,10 +342,17 @@ export default function Home() {
         <textarea rows={5} value={tasks} onChange={(e) => setTasks(e.target.value)}
           placeholder={'1. 교원 디지털 역량 강화\n2. AI 활용 수업 모델 개발\n3. 학부모·지역 연계 디지털 소양 교육'} />
 
-        <label>표준 양식<span className="hint">목차·기호를 붙여 넣거나 .txt 첨부 (없으면 기본 기호 체계)</span></label>
+        <label>표준 양식<span className="hint">교육청 한글 양식(.hwpx)을 올리거나 목차를 붙여 넣으세요 (없으면 기본 기호 체계)</span></label>
+        {hwpx && (
+          <div className="hwpx-badge">
+            <span>📄 {hwpx.name}</span>
+            <span className="hint">이 양식에 맞춰 초안을 쓰고, 3단계에서 양식 파일에 채워 넣습니다</span>
+            <button className="ghost small" onClick={() => { setHwpx(null); setTemplate(''); setFillReport(null); }}>양식 빼기</button>
+          </div>
+        )}
         <textarea rows={6} value={template} onChange={(e) => setTemplate(e.target.value)}
           placeholder={'Ⅰ. 사업 개요\nⅡ. 추진과제별 운영 실적\nⅢ. 성과 및 시사점\nⅣ. 향후 계획'} />
-        <input className="file" type="file" accept=".txt,.md,.csv" onChange={(e) => onFile(e, setTemplate)} />
+        <input className="file" type="file" accept=".hwpx,.hwp,.txt,.md" onChange={onTemplateFile} />
 
         <label>활동 사진·활동명<span className="hint">AI가 사진에서 확인되는 사실만 정리해 실적 메모로 만들어 줍니다</span></label>
         {activities.map((a, idx) => (
@@ -362,6 +438,36 @@ export default function Home() {
           <div className="row">
             <button className="ghost" onClick={copyDraft} disabled={!!loading}>전체 복사</button>
             <span className="hint">{draft.length.toLocaleString()}자 (A4 1~2장 ≈ 1,800~3,000자)</span>
+          </div>
+
+          <div className="fill-box">
+            <strong>한글 양식에 채워 넣기</strong>
+            {hwpx ? (
+              <>
+                <p className="section-desc">초안 내용을 <b>{hwpx.name}</b>의 빈칸과 항목에 맞춰 넣은 .hwpx 파일을 내려받습니다. 원래 양식의 글꼴·표·쪽 설정은 그대로 둡니다.</p>
+                <div className="row" style={{ marginTop: 8 }}>
+                  <button onClick={runFill} disabled={!!loading}>
+                    {loading === 'fill' ? '양식에 채우는 중…' : '양식에 채워서 내려받기 (.hwpx)'}
+                  </button>
+                  {fillReport && (
+                    <button className="ghost" onClick={() => downloadBlob(fillReport.blob, fillReport.filename)}>다시 내려받기</button>
+                  )}
+                </div>
+                {fillReport && (
+                  <div className="notice">
+                    {fillReport.applied}곳을 채웠습니다.
+                    {fillReport.skipped.length > 0 && ` (찾지 못한 위치 ${fillReport.skipped.length}곳은 건너뜀)`}
+                    {fillReport.notes.length > 0 && (
+                      <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                        {fillReport.notes.map((n, i) => <li key={i}>{n}</li>)}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="section-desc">1단계 '표준 양식'에 교육청 한글 양식(.hwpx)을 올리면, 이 초안을 그 양식 파일에 채워서 내려받을 수 있습니다.</p>
+            )}
           </div>
 
           <label>부분 다시 쓰기<span className="hint">초안에서 고칠 부분을 마우스로 드래그한 뒤 요청을 적으세요</span></label>

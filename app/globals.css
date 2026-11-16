@@ -171,6 +171,19 @@ mark { background: #fff1a8; border-radius: 4px; padding: 0 2px; }
   padding: 16px 18px; margin-top: 14px;
 }
 
+.hwpx-badge {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  background: var(--green-soft); border-radius: 12px; padding: 8px 12px; margin-bottom: 8px;
+  font-size: 0.88rem; font-weight: 600; color: var(--green-hover);
+}
+.hwpx-badge .hint { margin: 0; flex: 1; }
+.fill-box {
+  margin-top: 18px; padding: 16px 18px; border-radius: 16px;
+  background: linear-gradient(135deg, #eef7e1 0%, #fffbea 100%); border: 1px solid var(--line-strong);
+}
+.fill-box strong { color: var(--green-hover); }
+.fill-box .section-desc { margin: 4px 0 0; }
+
 .footer-note { text-align: center; color: var(--text-sub); font-size: 0.8rem; margin-top: 30px; }
 
 @media (max-width: 640px) {
