@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { maskPII } from '@/lib/pii';
-import { parseHwpx, fillHwpx, slotsToPromptText } from '@/lib/hwpx';
+import { parseHwpx, fillHwpx, slotsToPromptText, hwpxToText } from '@/lib/hwpx';
 import { DOC_TYPES, DOC_ORDER } from '@/lib/docTypes';
 import Intro from './Intro';
 
@@ -87,7 +87,7 @@ const MAX_PHOTOS = 8;
 let activitySeq = 1;
 const newActivity = () => ({ id: activitySeq++, name: '', note: '', images: [] });
 // 문서 종류마다 따로 보관하는 내용 (탭을 바꿔도 지워지지 않음)
-const emptyDoc = () => ({ template: '', memo: '', classification: '', draft: '', hwpx: null, fillReport: null, editClass: false });
+const emptyDoc = () => ({ reference: '', template: '', memo: '', classification: '', draft: '', hwpx: null, fillReport: null, editClass: false });
 
 export default function Home() {
   const [activities, setActivities] = useState([newActivity()]);
@@ -99,12 +99,13 @@ export default function Home() {
   const [docType, setDocType] = useState('report');
   const [docs, setDocs] = useState(() => Object.fromEntries(DOC_ORDER.map((k) => [k, emptyDoc()])));
   const T = DOC_TYPES[docType];
-  const { template, memo, classification, draft, hwpx, fillReport, editClass } = docs[docType];
+  const { reference, template, memo, classification, draft, hwpx, fillReport, editClass } = docs[docType];
   const patchDoc = (type, patch) =>
     setDocs((d) => ({ ...d, [type]: { ...d[type], ...(typeof patch === 'function' ? patch(d[type]) : patch) } }));
   const setter = (key) => (v) => patchDoc(docType, (cur) => ({ [key]: typeof v === 'function' ? v(cur[key]) : v }));
   const setTemplate = setter('template');
   const setMemo = setter('memo');
+  const setReference = setter('reference');
   const setClassification = setter('classification');
   const setEditClass = setter('editClass');
   const setDraft = setter('draft');
@@ -118,9 +119,9 @@ export default function Home() {
   function prepareInputs() {
     let total = 0;
     const m = (t) => { const r = maskPII(t); total += r.count; return r.text; };
-    const masked = { docType, projectName: m(projectName), guideline: m(guideline), tasks: m(tasks), template: m(template), memo: m(memo) };
+    const masked = { docType, projectName: m(projectName), guideline: m(guideline), tasks: m(tasks), template: m(template), memo: m(memo), reference: m(reference) };
     if (total > 0) {
-      setTasks(masked.tasks); setTemplate(masked.template); setMemo(masked.memo); setProjectName(masked.projectName); setGuideline(masked.guideline);
+      setTasks(masked.tasks); setTemplate(masked.template); setMemo(masked.memo); setProjectName(masked.projectName); setGuideline(masked.guideline); setReference(masked.reference);
     }
     return { masked, total };
   }
@@ -145,8 +146,10 @@ export default function Home() {
   }
 
   async function runClassify() {
-    if ((T.tasksRequired && !tasks.trim()) || !memo.trim()) {
-      setMessage({ type: 'error', text: T.tasksRequired ? `추진과제 목록과 ${T.memoLabel}를 입력해 주세요.` : `${T.memoLabel}를 입력해 주세요.` });
+    // 추진과제가 비어 있어도 참고 문서(계획서·신청서)가 있으면 거기서 과제를 가져옴
+    const needTasks = T.tasksRequired && !reference.trim();
+    if ((needTasks && !tasks.trim()) || !memo.trim()) {
+      setMessage({ type: 'error', text: needTasks ? `추진과제 목록(또는 참고 문서)과 ${T.memoLabel}를 입력해 주세요.` : `${T.memoLabel}를 입력해 주세요.` });
       return;
     }
     const { masked, total } = prepareInputs();
@@ -281,6 +284,26 @@ export default function Home() {
     catch (err) { setMessage({ type: 'error', text: err.message }); }
   }
 
+  async function onReferenceFile(e) {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    const name = f.name.toLowerCase();
+    try {
+      if (name.endsWith('.hwp')) throw new Error('.hwp 파일은 바로 읽을 수 없습니다. 한글에서 "한글 표준 문서(*.hwpx)"로 저장한 뒤 올리거나, 내용을 복사해 붙여 넣어 주세요.');
+      const text = name.endsWith('.hwpx') ? await hwpxToText(await f.arrayBuffer()) : await readTextFile(f);
+      setReference((prev) => (prev.trim() ? prev.trimEnd() + '\n\n' : '') + `[${f.name}]\n` + text);
+      setMessage({ type: 'info', text: `참고 문서 '${f.name}'를 읽었습니다.` });
+    } catch (err) { setMessage({ type: 'error', text: err.message }); }
+  }
+
+  function importDraft(from) {
+    const d = docs[from].draft.trim();
+    if (!d) return;
+    setReference((prev) => (prev.trim() ? prev.trimEnd() + '\n\n' : '') + `[이 앱에서 쓴 ${DOC_TYPES[from].label} 초안]\n` + d);
+    setMessage({ type: 'info', text: `${DOC_TYPES[from].label} 초안을 참고 문서에 넣었습니다.` });
+  }
+
   async function runFill() {
     if (!hwpx || !draft.trim()) return;
     const type = docType;
@@ -360,7 +383,7 @@ export default function Home() {
 
       <section>
         <h2><span className="step">1</span>자료 입력</h2>
-        <p className="section-desc">사업명·공고문·추진과제는 세 문서가 함께 쓰고, 양식·메모·초안은 문서마다 따로 보관됩니다. (새로고침하면 지워져요)</p>
+        <p className="section-desc">사업명·공고문·추진과제는 세 문서가 함께 쓰고, 참고 문서·양식·메모·초안은 문서마다 따로 보관됩니다. (새로고침하면 지워져요)</p>
         <label>접속 비밀번호</label>
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
 
@@ -372,7 +395,23 @@ export default function Home() {
         <textarea rows={3} value={guideline} onChange={(e) => setGuideline(e.target.value)}
           placeholder={'- 신청 자격: 1인 1기기 보급 완료교\n- 필수: 교원 연수 연 2회 이상, 수업 공개 1회\n- 심사 기준: 필요성 20, 계획 구체성 40, 추진 역량 20, 확산 20'} />
 
-        <label>추진과제 목록<span className="hint">{T.tasksHint}</span></label>
+        <div className="ref-box">
+          <label style={{ marginTop: 0 }}>📎 {T.refLabel}</label>
+          <p className="section-desc">{T.refHint}</p>
+          <textarea rows={5} value={reference} onChange={(e) => setReference(e.target.value)}
+            placeholder="이전에 낸 문서 내용을 붙여 넣거나, 한글(.hwpx)·텍스트 파일을 올려 주세요." />
+          <div className="row" style={{ marginTop: 8 }}>
+            <input className="file" type="file" accept=".hwpx,.hwp,.txt,.md" onChange={onReferenceFile} style={{ marginTop: 0 }} />
+            {T.refFrom.map((k) => docs[k].draft.trim() && (
+              <button key={k} className="ghost small" onClick={() => importDraft(k)} disabled={!!loading}>
+                {DOC_TYPES[k].icon} 이 앱의 {DOC_TYPES[k].label} 초안 가져오기
+              </button>
+            ))}
+            {reference && <span className="hint">{reference.length.toLocaleString()}자</span>}
+          </div>
+        </div>
+
+        <label>추진과제 목록<span className="hint">{T.tasksHint}{T.tasksRequired ? ' · 비워 두면 참고 문서의 과제를 씁니다' : ''}</span></label>
         <textarea rows={5} value={tasks} onChange={(e) => setTasks(e.target.value)}
           placeholder={'1. 교원 디지털 역량 강화\n2. AI 활용 수업 모델 개발\n3. 학부모·지역 연계 디지털 소양 교육'} />
 

@@ -294,3 +294,10 @@ mark { background: #fff1a8; border-radius: 4px; padding: 0 2px; }
 @keyframes intro-fade { to { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) { .intro { display: none; } }
+
+/* 참고 문서 칸 */
+.ref-box {
+  margin-top: 18px; padding: 14px 16px; border-radius: 16px;
+  background: #fffdf3; border: 1.5px dashed #e6d9a2;
+}
+.ref-box textarea { background: #fff; }
