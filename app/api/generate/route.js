@@ -37,7 +37,7 @@ export async function POST(req) {
     },
     body: JSON.stringify({
       model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
-      max_tokens: body.mode === 'fill' ? 16000 : 8000,
+      max_tokens: body.mode === 'fill' || body.mode === 'extract' ? 16000 : 8000,
       stream: true,
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: userMessage }],

@@ -63,6 +63,18 @@ async function readTextFile(file) {
 }
 
 // 사진을 줄여서 JPEG로 변환 (전송량 절감 + 위치정보 등 EXIF 제거)
+function readAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(new Error(`${file.name}: 파일을 읽지 못했습니다.`));
+    r.readAsDataURL(file);
+  });
+}
+
+// 서버 요청 크기 제한(약 4.5MB) 안에 들도록 PDF는 3MB까지
+const MAX_PDF_BYTES = 3 * 1024 * 1024;
+
 async function resizeImage(file, max = 1024, quality = 0.75) {
   const url = URL.createObjectURL(file);
   try {
@@ -289,12 +301,37 @@ export default function Home() {
     e.target.value = '';
     if (!f) return;
     const name = f.name.toLowerCase();
+    const type = docType;
+    const isPdf = name.endsWith('.pdf') || f.type === 'application/pdf';
+    const isImage = /\.(png|jpe?g|webp|gif|bmp)$/.test(name) || f.type.startsWith('image/');
     try {
-      if (name.endsWith('.hwp')) throw new Error('.hwp 파일은 바로 읽을 수 없습니다. 한글에서 "한글 표준 문서(*.hwpx)"로 저장한 뒤 올리거나, 내용을 복사해 붙여 넣어 주세요.');
+      if (name.endsWith('.hwp')) throw new Error('.hwp 파일은 바로 읽을 수 없습니다. 한글에서 "한글 표준 문서(*.hwpx)"나 PDF로 저장한 뒤 올리거나, 내용을 복사해 붙여 넣어 주세요.');
+
+      if (isPdf || isImage) {
+        // PDF·사진은 AI가 글자를 그대로 옮겨 적음
+        if (isPdf && f.size > MAX_PDF_BYTES) {
+          throw new Error(`PDF가 ${(f.size / 1048576).toFixed(1)}MB로 커서 올릴 수 없습니다(3MB까지). 필요한 쪽만 따로 저장하거나, 내용을 복사해 붙여 넣어 주세요.`);
+        }
+        const file = isPdf
+          ? { kind: 'pdf', data: await readAsDataURL(f) }
+          : { kind: 'image', data: await resizeImage(f, 2000, 0.85) }; // 글자가 읽히도록 크게
+        const prev = docs[type].reference;
+        const head = (prev.trim() ? prev.trimEnd() + '\n\n' : '') + `[${f.name}]\n`;
+        setLoading('extract'); setMessage({ type: 'info', text: `'${f.name}'의 글자를 읽는 중입니다…` });
+        const text = await callApi({ mode: 'extract', file }, (acc) => patchDoc(type, { reference: head + acc }));
+        patchDoc(type, { reference: head + text.trim() });
+        setMessage({ type: 'info', text: `'${f.name}'의 글자를 옮겨 적었습니다. [판독 불가] 표시가 있으면 원문을 보고 고쳐 주세요.` });
+        return;
+      }
+
       const text = name.endsWith('.hwpx') ? await hwpxToText(await f.arrayBuffer()) : await readTextFile(f);
       setReference((prev) => (prev.trim() ? prev.trimEnd() + '\n\n' : '') + `[${f.name}]\n` + text);
       setMessage({ type: 'info', text: `참고 문서 '${f.name}'를 읽었습니다.` });
-    } catch (err) { setMessage({ type: 'error', text: err.message }); }
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    } finally {
+      setLoading((l) => (l === 'extract' ? '' : l));
+    }
   }
 
   function importDraft(from) {
@@ -399,9 +436,10 @@ export default function Home() {
           <label style={{ marginTop: 0 }}>📎 {T.refLabel}</label>
           <p className="section-desc">{T.refHint}</p>
           <textarea rows={5} value={reference} onChange={(e) => setReference(e.target.value)}
-            placeholder="이전에 낸 문서 내용을 붙여 넣거나, 한글(.hwpx)·텍스트 파일을 올려 주세요." />
+            placeholder="이전에 낸 문서 내용을 붙여 넣거나 파일을 올려 주세요. (한글 .hwpx · PDF · 사진 PNG/JPG · 텍스트 .txt)" />
           <div className="row" style={{ marginTop: 8 }}>
-            <input className="file" type="file" accept=".hwpx,.hwp,.txt,.md" onChange={onReferenceFile} style={{ marginTop: 0 }} />
+            <input className="file" type="file" accept=".hwpx,.hwp,.pdf,.txt,.md,.csv,image/*" onChange={onReferenceFile} style={{ marginTop: 0 }} disabled={!!loading} />
+            {loading === 'extract' && <span className="hint">파일 글자 읽는 중…</span>}
             {T.refFrom.map((k) => docs[k].draft.trim() && (
               <button key={k} className="ghost small" onClick={() => importDraft(k)} disabled={!!loading}>
                 {DOC_TYPES[k].icon} 이 앱의 {DOC_TYPES[k].label} 초안 가져오기
