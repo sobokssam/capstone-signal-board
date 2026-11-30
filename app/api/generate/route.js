@@ -4,6 +4,13 @@ export const runtime = 'nodejs';
 // Vercel 함수 최대 실행 시간(초). 배포 시 오류가 나면 60으로 낮추세요.
 export const maxDuration = 300;
 
+// 비용 관리: Sonnet·Haiku 계열만 허용. 환경변수에 다른 모델(Opus 등)을 적어도 Sonnet으로 씀
+const DEFAULT_MODEL = 'claude-sonnet-5-5';
+function pickModel() {
+  const m = (process.env.ANTHROPIC_MODEL || '').trim();
+  return /^claude-(sonnet|haiku)-/.test(m) ? m : DEFAULT_MODEL;
+}
+
 export async function POST(req) {
   let body;
   try {
@@ -36,7 +43,7 @@ export async function POST(req) {
       'content-type': 'application/json',
     },
     body: JSON.stringify({
-      model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
+      model: pickModel(),
       max_tokens: body.mode === 'fill' || body.mode === 'extract' ? 16000 : 8000,
       stream: true,
       system: SYSTEM_PROMPT,
